@@ -13,6 +13,9 @@ public sealed class CueItem : ObservableObject
 
     public SubtitleCue Model { get; }
 
+    /// <summary>文本即将被写入（写入前触发）：撤销栈靠它留快照。</summary>
+    public event EventHandler? TextEditing;
+
     /// <summary>文本被编辑时通知外层刷新预览与时间轴。</summary>
     public event EventHandler? Edited;
 
@@ -27,6 +30,8 @@ public sealed class CueItem : ObservableObject
         {
             if (Model.Text == value)
                 return;
+            // 改之前先让撤销栈留快照（写进去之后再留就晚了）
+            TextEditing?.Invoke(this, EventArgs.Empty);
             Model.Text = value ?? string.Empty;
             OnPropertyChanged();
             OnPropertyChanged(nameof(Preview));
@@ -51,6 +56,19 @@ public sealed class CueItem : ObservableObject
         Model.Start = Math.Max(0, start);
         Model.End = Math.Max(Model.Start + 0.1, end);
         RefreshTime();
+    }
+
+    /// <summary>整条写回（撤销/重做用）：时间与文本一起换，然后通知外层刷新。</summary>
+    public void Apply(double start, double end, string text)
+    {
+        Model.Start = Math.Max(0, start);
+        Model.End = Math.Max(Model.Start + 0.1, end);
+        Model.Text = text ?? string.Empty;
+
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(Preview));
+        RefreshTime();
+        Edited?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshTime()

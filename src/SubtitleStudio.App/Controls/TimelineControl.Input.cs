@@ -37,6 +37,9 @@ public sealed partial class TimelineControl
     /// <summary>当前打开的字幕右键菜单；换位置再右键时先关掉它，避免多个菜单叠在一起。</summary>
     private ContextMenu? _cueMenu;
 
+    /// <summary>这次拖动有没有记过撤销（同一次拖动只记一条）。</summary>
+    private bool _moveUndoPushed;
+
     /// <summary>当前音轨上被点中的字幕块；顺带告诉调用方是不是抓在边缘。</summary>
     private CueItem? HitTestCue(AppState state, double x, out bool nearEdgeLeft, out bool nearEdgeRight)
     {
@@ -206,6 +209,27 @@ public sealed partial class TimelineControl
         _cueMenu?.Close();
 
         var menu = new ContextMenu();
+
+        var undo = new MenuItem
+        {
+            Header = Loc.T("Timeline.Undo"),
+            InputGesture = new KeyGesture(Key.Z, KeyModifiers.Control),
+            IsEnabled = state.CanUndo,
+        };
+        undo.Click += (_, _) => state.Undo();
+        menu.Items.Add(undo);
+
+        var redo = new MenuItem
+        {
+            Header = Loc.T("Timeline.Redo"),
+            InputGesture = new KeyGesture(Key.Y, KeyModifiers.Control),
+            IsEnabled = state.CanRedo,
+        };
+        redo.Click += (_, _) => state.Redo();
+        menu.Items.Add(redo);
+
+        menu.Items.Add(new Separator());
+
         if (HitTestCue(state, pos.X, out _, out _) is { } cue)
         {
             state.SelectedCue = cue;
@@ -265,6 +289,13 @@ public sealed partial class TimelineControl
             return;
         }
 
+        // 第一次真的动到字幕时记一条撤销，一次拖动只记一条
+        if (!_moveUndoPushed && _mode is DragMode.MoveCue or DragMode.ResizeStart or DragMode.ResizeEnd)
+        {
+            _moveUndoPushed = true;
+            state.RecordCueMove();
+        }
+
         switch (_mode)
         {
             case DragMode.Seek:
@@ -306,6 +337,7 @@ public sealed partial class TimelineControl
         base.OnPointerReleased(e);
         var hadDrag = _mode != DragMode.None;
         _mode = DragMode.None;
+        _moveUndoPushed = false;
         _dragCue = null;
         e.Pointer.Capture(null);
 

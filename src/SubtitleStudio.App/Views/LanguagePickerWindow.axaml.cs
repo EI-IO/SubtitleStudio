@@ -32,9 +32,15 @@ public partial class LanguagePickerWindow : Window
 
         foreach (var language in Loc.Available)
         {
+            // 语言包缺文案就标在按钮上，一眼看出哪个包要补
+            var missing = Loc.MissingKeys(language.Code);
+            var label = missing.Count > 0
+                ? language.Name + "\n" + Loc.T("Lang.Picker.Missing", missing.Count)
+                : language.Name;
+
             var button = new Button
             {
-                Content = language.Name,
+                Content = label,
                 Width = 150,
                 Height = 54,
                 Margin = new Avalonia.Thickness(0, 0, 10, 10),

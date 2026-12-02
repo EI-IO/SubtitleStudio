@@ -8,6 +8,7 @@ dist/
 models/*.bin
 models/*.onnx
 tools/ffmpeg/
+tools/sdkbt/
 
 # 运行期配置（settings.json 里有明文 API Key，绝不能入库）
 config/

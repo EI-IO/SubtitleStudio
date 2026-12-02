@@ -26,6 +26,10 @@ public sealed partial class AppState : ObservableObject
         factory.InitLayout(_layout);
     }
 
+    /// <summary>窗口右上角淡淡的版本号，取自程序集版本（跟 src\Directory.Build.props 的 Version 走）。</summary>
+    public string VersionText { get; } =
+        "v" + (typeof(AppState).Assembly.GetName().Version?.ToString(3) ?? "0.0.0");
+
     private Dock.Model.Controls.IRootDock _layout;
 
     /// <summary>停靠布局；重置布局时整体换掉，DockControl 会跟着重排。</summary>
@@ -390,7 +394,10 @@ public sealed partial class AppState : ObservableObject
     public void SetLanguage(string? code)
     {
         Loc.Use(code);
-        Settings.Language = Loc.Current;
+        // 选「跟随系统」就记标记：下次启动仍按系统语言走，而不是冻结成当时的语言
+        Settings.Language = string.Equals(code, Loc.SystemLanguage, StringComparison.OrdinalIgnoreCase)
+            ? Loc.SystemLanguage
+            : Loc.Current;
         SaveSettings();
         OnLanguageChanged();
     }

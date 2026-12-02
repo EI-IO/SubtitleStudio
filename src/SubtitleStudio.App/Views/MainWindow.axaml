@@ -9,6 +9,8 @@
         Background="#151518"
         FontFamily="Microsoft YaHei">
 
+  <Panel>
+
   <DockPanel>
 
     <!-- 底部状态条：文件名 / 语言 / 重置布局 / 错误 / 进度 / 识别模型 -->
@@ -65,4 +67,11 @@
     <dock:DockControl Layout="{Binding Layout}" ClipToBounds="True" />
 
   </DockPanel>
+
+  <!-- 右上角版本号：淡色、不吃鼠标事件，盖在 Dock 面板上也点得到下面的东西 -->
+  <TextBlock Text="{Binding VersionText}" HorizontalAlignment="Right" VerticalAlignment="Top"
+             Margin="0,5,14,0" FontSize="11" Foreground="#9AA3B2" Opacity="0.4"
+             IsHitTestVisible="False" AutomationProperties.Name="AppVersion" />
+
+  </Panel>
 </Window>

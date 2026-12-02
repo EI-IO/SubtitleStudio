@@ -102,10 +102,13 @@
       </Border>
     </Grid>
 
-    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,14,0,0">
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,*" Margin="0,14,0,0">
       <CheckBox x:Name="DenoiseCheck" Content="{DynamicResource L.Settings.Denoise}" VerticalAlignment="Center"
                 FontSize="12" Opacity="0.85" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+      <CheckBox Grid.Column="1" x:Name="VadCheck" Content="{DynamicResource L.Settings.Vad}"
+                ToolTip.Tip="{DynamicResource L.Settings.Vad.Tip}" VerticalAlignment="Center"
+                FontSize="12" Opacity="0.85" Margin="16,0,0,0" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
         <TextBlock Text="{DynamicResource L.Settings.AutoSave}" Opacity="0.5" FontSize="12" VerticalAlignment="Center" />
         <Button Content="{DynamicResource L.Settings.Done}" Click="OnClose" MinWidth="90" Classes="accent" />
       </StackPanel>

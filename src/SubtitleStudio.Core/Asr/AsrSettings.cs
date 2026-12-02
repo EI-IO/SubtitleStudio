@@ -74,6 +74,9 @@ public sealed class AsrSettings
     /// <summary>识别前先过一道 ffmpeg 降噪（高通去轰声 + afftdn 去底噪）；背景嘈杂的素材明显更准，干净素材也无害。</summary>
     public bool Denoise { get; set; } = true;
 
+    /// <summary>识别前先 VAD 切掉静音，只把有声片段送去识别（默认开）。</summary>
+    public bool Vad { get; set; } = true;
+
     // —— 自定义 OpenAI 兼容提供商 ——
     /// <summary>用户自己加的提供商，顺序即列表/菜单里的顺序。</summary>
     public List<CustomProvider> CustomProviders { get; set; } = new();
@@ -119,6 +122,7 @@ public sealed class AsrSettings
         TeleAiApiKey = TeleAiApiKey,
         TeleAiBaseUrl = TeleAiBaseUrl,
         Denoise = Denoise,
+        Vad = Vad,
         // 列表要深拷贝：设置窗口改的是副本，写盘前不碰正在用的配置
         CustomProviders = CustomProviders.Select(p => p.Clone()).ToList(),
         CustomProviderId = CustomProviderId,

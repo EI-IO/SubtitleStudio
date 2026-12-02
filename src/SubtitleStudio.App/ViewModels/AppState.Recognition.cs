@@ -202,7 +202,88 @@ public sealed partial class AppState
         }
     }
 
+    /// <summary>
+    /// 识别入口：VAD 开着、而且真能切出多段有声区间时，逐片识别再把时间轴拼回来；
+    /// 否则退回整段识别。切不出东西（几乎全静音或纯噪音）就不硬切，交给原流程。
+    /// </summary>
     private async Task<AsrResult> TranscribeAsync(string wavPath,
+        bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token)
+    {
+        if (!Settings.Vad)
+            return await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token);
+
+        // 整段 PCM 只读一次：规划有声区间与切片共用，省掉一遍全文件读取
+        var sampleRate = AudioExtractor.SampleRate;
+        var pcm = ReadPcmOrEmpty(wavPath);
+        var regions = pcm.Length < 2 ? Array.Empty<SpeechRegion>() : VadCutter.Plan(pcm, sampleRate);
+        if (regions.Count <= 1)
+            return await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token);
+        var segments = new List<AsrSegment>();
+        string? language = null;
+        var slice = 1.0 / regions.Count;
+
+        for (var index = 0; index < regions.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+
+            var region = regions[index];
+            var from = Math.Clamp((int)Math.Round(region.StartSeconds * sampleRate) * 2, 0, pcm.Length);
+            var to = Math.Clamp((int)Math.Round(region.EndSeconds * sampleRate) * 2, from, pcm.Length);
+            if (to - from < sampleRate / 4 * 2)
+                continue;
+
+            var chunkPath = TempWorkspace.CreateFilePath(wavPath, ".wav");
+            try
+            {
+                var buffer = new byte[to - from];
+                Buffer.BlockCopy(pcm, from, buffer, 0, buffer.Length);
+                WavPcm.WritePcm16(chunkPath, buffer, sampleRate);
+
+                var baseProgress = index * slice;
+                var chunkProgress = new Progress<AsrProgress>(p => progress?.Report(new AsrProgress(
+                    baseProgress + Math.Clamp(p.Fraction, 0, 1) * slice, p.Message)));
+
+                // 始终包一层：把这一片的进度摊到整条进度条上（没有回调就静默丢掉）
+                var part = await TranscribeChunkAsync(chunkPath, isLocal, modelPath, chunkProgress, token);
+                if (string.IsNullOrWhiteSpace(language) && !string.IsNullOrWhiteSpace(part.Language))
+                    language = part.Language;
+
+                foreach (var segment in part.Segments)
+                {
+                    var offset = region.StartSeconds;
+                    segments.Add(segment with
+                    {
+                        Start = segment.Start + offset,
+                        End = segment.End + offset,
+                        Words = segment.Words?
+                            .Select(word => word with { Start = word.Start + offset, End = word.End + offset })
+                            .ToList(),
+                    });
+                }
+            }
+            finally
+            {
+                TempWorkspace.TryDelete(chunkPath);
+            }
+        }
+
+        return new AsrResult(language ?? string.Empty, segments);
+    }
+
+    /// <summary>读 wav 的 PCM16；读失败就给空数组（调用方会退回整段识别）。</summary>
+    private static byte[] ReadPcmOrEmpty(string wavPath)
+    {
+        try
+        {
+            return WavPcm.ReadPcm16(wavPath);
+        }
+        catch
+        {
+            return Array.Empty<byte>();
+        }
+    }
+
+    private async Task<AsrResult> TranscribeChunkAsync(string wavPath,
         bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token)
     {
         if (Backend == AsrBackend.TeleAi)
@@ -269,6 +350,8 @@ public sealed partial class AppState
     private CueItem NewCue(SubtitleCue model)
     {
         var item = new CueItem(model);
+        // 改字前先留撤销快照：同一条连续输入 2 秒内只记一次
+        item.TextEditing += (_, _) => PushUndo(Loc.T("Action.EditCue"), 2.0, item);
         item.Edited += (_, _) =>
         {
             NotifyCuesChanged();
@@ -280,6 +363,7 @@ public sealed partial class AppState
     /// <summary>把断句结果填进指定音轨，并接上编辑回调。</summary>
     private void FillTrack(TrackItem track, IEnumerable<SubtitleCue> cues)
     {
+        PushUndo(Loc.T("Action.Recognition"), 0.5);
         track.Cues.Clear();
         foreach (var cue in cues)
             track.Cues.Add(NewCue(cue));
@@ -326,6 +410,7 @@ public sealed partial class AppState
 
         var end = Math.Max(start + 0.1, Math.Min(start + 2, maxEnd));
 
+        PushUndo(Loc.T("Action.AddCue"));
         var item = NewCue(new SubtitleCue { Start = start, End = end });
 
         // 列表和导出都按时间顺序读 Cues，插入时保持有序
@@ -345,8 +430,11 @@ public sealed partial class AppState
     {
         foreach (var track in Tracks)
         {
-            if (!track.Cues.Remove(cue))
+            if (!track.Cues.Contains(cue))
                 continue;
+
+            PushUndo(Loc.T("Action.DeleteCue"));
+            track.Cues.Remove(cue);
 
             if (ReferenceEquals(SelectedCue, cue))
                 SelectedCue = track.Cues.FirstOrDefault(c => c.Start >= cue.Start) ?? track.Cues.LastOrDefault();
@@ -371,6 +459,7 @@ public sealed partial class AppState
         if (SelectedTrack is null)
             return;
 
+        PushUndo(Loc.T("Action.ClearCues"));
         SelectedTrack.Cues.Clear();
         SelectedCue = null;
         SelectedTrack.Status = Loc.T("Track.Cleared");

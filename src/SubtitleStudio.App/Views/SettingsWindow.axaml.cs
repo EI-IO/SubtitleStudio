@@ -69,6 +69,7 @@ public partial class SettingsWindow : Window
         TeleAiUrl.Text = TeleAiClient.BuildUrl(_settings.TeleAiBaseUrl);
         TeleAiApiKey.Text = _settings.TeleAiApiKey;
         DenoiseCheck.IsChecked = _settings.Denoise;
+        VadCheck.IsChecked = _settings.Vad;
 
         ModelDirText.Text = Loc.T("Settings.ModelDir", ModelCatalog.DefaultModelDirectory);
         BuildModelList();
@@ -626,6 +627,7 @@ public partial class SettingsWindow : Window
 
         result.TeleAiApiKey = TeleAiApiKey.Text?.Trim() ?? string.Empty;
         result.Denoise = DenoiseCheck.IsChecked == true;
+        result.Vad = VadCheck.IsChecked == true;
 
         Saved?.Invoke(result);
     }

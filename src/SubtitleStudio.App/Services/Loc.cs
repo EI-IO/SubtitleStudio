@@ -66,7 +66,10 @@ public static class Loc
         var code = Normalize(language);
         if (!Languages.TryGetValue(code, out var map))
         {
-            code = Languages.ContainsKey("zh") ? "zh" : Languages.Keys.FirstOrDefault() ?? "zh";
+            // 系统语言没有对应语言包时退回英文；英文也没有才用中文/第一个可用语言
+            code = Languages.ContainsKey("en")
+                ? "en"
+                : Languages.ContainsKey("zh") ? "zh" : Languages.Keys.FirstOrDefault() ?? "zh";
             map = Languages.TryGetValue(code, out var fallback) ? fallback : new Dictionary<string, string>();
         }
 
@@ -97,6 +100,36 @@ public static class Loc
     /// <summary>语言自己的名字，例如 zh → 简体中文。</summary>
     public static string NameOf(string code) =>
         Meta.TryGetValue(code, out var info) ? info.Name : code;
+
+    /// <summary>语言包相对 zh 基线缺少的键（按序数排序，方便照单补齐）。</summary>
+    public static IReadOnlyList<string> MissingKeys(string? language = null)
+    {
+        var code = Normalize(language);
+        if (string.IsNullOrWhiteSpace(code)
+            || !Languages.TryGetValue(code, out var map)
+            || !Languages.TryGetValue("zh", out var baseline))
+            return Array.Empty<string>();
+
+        return baseline.Keys
+            .Where(key => !map.ContainsKey(key))
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>语言包里多出来的键（zh 基线没有）：多半是键名写错。</summary>
+    public static IReadOnlyList<string> ExtraKeys(string? language = null)
+    {
+        var code = Normalize(language);
+        if (string.IsNullOrWhiteSpace(code)
+            || !Languages.TryGetValue(code, out var map)
+            || !Languages.TryGetValue("zh", out var baseline))
+            return Array.Empty<string>();
+
+        return map.Keys
+            .Where(key => !baseline.ContainsKey(key))
+            .OrderBy(key => key, StringComparer.Ordinal)
+            .ToList();
+    }
 
     /// <summary>
     /// 扫描可执行文件目录下的 lang/*.json，文件名即语言代码（文件里也声明了 code，以文件内为准）。

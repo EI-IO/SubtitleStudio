@@ -37,6 +37,9 @@ public partial class MainWindow : Window
         Loc.Changed += BuildLanguageBox;
         BuildLanguageBox();
 
+        // 校对快捷键走隧道阶段：面板里的按钮/列表不会先吃掉空格和方向键
+        AddHandler(KeyDownEvent, OnShortcutKeyDown, RoutingStrategies.Tunnel);
+
         try
         {
             Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(
@@ -85,6 +88,7 @@ public partial class MainWindow : Window
 
         DockChrome.StartCleanup(this);
         state.Initialize();
+        ReportLanguagePackProblems(state);
 
         // slim 版不带 ffmpeg：启动就先提醒，避免用户拖进视频后才看到一句报错。
         // 带启动文件时由 LoadMediaAsync 负责提示，免得连着弹两次
@@ -95,19 +99,44 @@ public partial class MainWindow : Window
             UiActions.SafeRun(Loc.T("Error.OpenFile"), () => state.LoadMediaAsync(StartupFile), state);
     }
 
+    /// <summary>当前语言包缺文案时在状态栏提一句，别让用户以为界面坏了一半。</summary>
+    private static void ReportLanguagePackProblems(AppState state)
+    {
+        // 检查的是当前界面语言这一包，而不是系统语言：用户可能手动选了别的包
+        var missing = Loc.MissingKeys(Loc.Current);
+        if (missing.Count == 0)
+            return;
+
+        var message = Loc.T("Status.LangPackMissing", Loc.NameOf(Loc.Current), missing.Count);
+        if (missing.Count > 40)
+            state.ReportError(message + ": " + string.Join(", ", missing.Take(6)) + " …");
+        else
+            state.Status = message;
+    }
+
     /// <summary>用可用语言重建底栏下拉，末尾附加「更多语言…」。</summary>
     private void BuildLanguageBox()
     {
         _languageSyncing = true;
         try
         {
-            var choices = Loc.Available
-                .Select(l => new LanguageChoice(l.Code, l.Name))
-                .ToList();
+            var choices = new List<LanguageChoice>
+            {
+                new(Loc.SystemLanguage, Loc.T("Language.System")),
+            };
+            choices.AddRange(Loc.Available.Select(l => new LanguageChoice(l.Code, l.Name)));
             choices.Add(new LanguageChoice(MoreLanguages, Loc.T("Language.More")));
 
             LanguageBox.ItemsSource = choices;
-            LanguageBox.SelectedItem = choices.FirstOrDefault(c => c.Code == Loc.Current) ?? choices[0];
+
+            // 记忆里存的是「system」就选跟随系统，否则选当前语言
+            var stored = State?.Settings.Language ?? AsrSettingsStore.Load().Language;
+            var selected = string.Equals(stored, Loc.SystemLanguage, StringComparison.OrdinalIgnoreCase)
+                ? Loc.SystemLanguage
+                : Loc.Current;
+            LanguageBox.SelectedItem = choices.FirstOrDefault(c => c.Code == selected)
+                ?? choices.FirstOrDefault(c => c.Code == Loc.Current)
+                ?? choices[0];
         }
         finally
         {

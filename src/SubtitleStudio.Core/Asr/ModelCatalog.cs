@@ -57,7 +57,30 @@ public static class ModelCatalog
                     return candidate;
             }
 
-            return Path.Combine(AppContext.BaseDirectory, "models");
+            // 只读安装目录（MSIX 包 / Program Files 布局）写不进模型，改放用户数据目录
+            if (CanWriteNextToExe())
+                return Path.Combine(AppContext.BaseDirectory, "models");
+
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            return string.IsNullOrWhiteSpace(local)
+                ? Path.Combine(Path.GetTempPath(), "subtitle-studio", "models")
+                : Path.Combine(local, "SubtitleStudio", "models");
+        }
+    }
+
+    /// <summary>安装目录是否可写：MSIX 包和受保护的安装目录都写不进去。</summary>
+    private static bool CanWriteNextToExe()
+    {
+        try
+        {
+            var probe = Path.Combine(AppContext.BaseDirectory, ".write-probe-" + Guid.NewGuid().ToString("N") + ".tmp");
+            using var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            stream.WriteByte(0);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
