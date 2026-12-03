@@ -43,7 +43,13 @@ public sealed partial class AppState
         RenderPreview();
     }
 
-    partial void OnCurrentTimeChanged(double value) => SchedulePreview();
+    partial void OnCurrentTimeChanged(double value)
+    {
+        // 时间轴顶部的「播放头 x.xx s」读数跟着当前时间走；以前只重排预览，
+        // 读数要等切换语言才刷新，看起来一直停在 0.00s。
+        OnPropertyChanged(nameof(PlayheadText));
+        SchedulePreview();
+    }
 
     partial void OnPreviewImageChanged(Bitmap? oldValue, Bitmap? newValue) => oldValue?.Dispose();
 
