@@ -235,12 +235,12 @@ public partial class TimelineView : UserControl
     private void OnZoomIn(object? sender, RoutedEventArgs e)
     {
         if (State is { } state)
-            state.PixelsPerSecond = System.Math.Clamp(state.PixelsPerSecond * 1.4, 8, 1200);
+            state.ZoomBy(1.4);
     }
 
     private void OnZoomOut(object? sender, RoutedEventArgs e)
     {
         if (State is { } state)
-            state.PixelsPerSecond = System.Math.Clamp(state.PixelsPerSecond / 1.4, 8, 1200);
+            state.ZoomBy(1 / 1.4);
     }
 }

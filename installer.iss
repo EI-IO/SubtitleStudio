@@ -1,11 +1,11 @@
 ﻿; Subtitle Studio 安装程序（Inno Setup 6.5+）
 ; 用法：先运行 .\publish.ps1 生成发布目录，再运行 .\installer.ps1 [-Mode slim]
-; 也可直接：iscc.exe /DAppVersion=1.1.3 installer.iss
+; 也可直接：iscc.exe /DAppVersion=1.1.4 installer.iss
 ;
 ; 完整版与 slim 版共用同一个 AppId（升级/卸载识别码），因此两者可以互相覆盖升级。
 
 #ifndef AppVersion
-  #define AppVersion "1.1.3"
+  #define AppVersion "1.1.4"
 #endif
 
 #ifndef SourceDir
@@ -61,7 +61,8 @@ Name: "chinesesimplified"; MessagesFile: "tools\setup\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+; 桌面图标默认勾选（用户可以取消），开始菜单快捷方式始终创建
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; config\ 是运行期产生的用户设置（可能含 API Key），日志也不该分发；README 只随源码包走

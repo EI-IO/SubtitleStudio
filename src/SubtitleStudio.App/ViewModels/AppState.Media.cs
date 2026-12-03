@@ -60,6 +60,9 @@ public sealed partial class AppState
             BusyText = string.Empty;
             foreach (var track in Tracks)
                 _ = LoadWaveformAsync(path, track, info.DurationSeconds);
+
+            // 导入就把音轨抽出来：识别直接复用，用户也立刻看到「音轨已就绪」
+            PrepareAudio(info);
         }
         catch (Exception ex)
         {
@@ -82,6 +85,7 @@ public sealed partial class AppState
 
     private void ResetTracks()
     {
+        ClearPreparedAudio();
         Tracks.Clear();
         SelectedTrack = null;
         CurrentTime = 0;

@@ -70,6 +70,18 @@ public partial class SettingsWindow : Window
         TeleAiApiKey.Text = _settings.TeleAiApiKey;
         DenoiseCheck.IsChecked = _settings.Denoise;
         VadCheck.IsChecked = _settings.Vad;
+        // 能加速就默认勾上（用户仍可以取消）；不能加速时一律显示为未勾选。
+        // 不能加速时也保持可点：点下去弹安装说明（缺 Vulkan 驱动或缺 Vulkan 版原生库）。
+        var gpuReady = WhisperRuntimeInfo.GpuAvailable;
+        var vulkanReady = WhisperRuntimeInfo.VulkanLoaderPresent;
+
+        GpuCheck.IsChecked = gpuReady && _settings.UseGpu;
+        GpuCheck.IsEnabled = true;
+        GpuCheck.Opacity = 0.85;
+        GpuDownloadButton.IsVisible = !gpuReady;
+        ToolTip.SetTip(GpuCheck, Loc.T(gpuReady
+            ? "Settings.Gpu.Tip"
+            : vulkanReady ? "Settings.Gpu.NeedVulkan" : "Settings.Gpu.Unavailable"));
 
         ModelDirText.Text = Loc.T("Settings.ModelDir", ModelCatalog.DefaultModelDirectory);
         BuildModelList();
@@ -295,10 +307,18 @@ public partial class SettingsWindow : Window
 
     // ———————————————— 本地模型下载 ————————————————
 
+    /// <summary>每个模型自己的进度/结果行：模型文件名 → (容器, 进度条, 文案)。</summary>
+    private readonly Dictionary<string, (Border Host, ProgressBar Bar, TextBlock Text)> _modelStatus =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>重建列表后要补回去的瞬时提示（已删除 / 正在停止…），否则会被 Clear 抹掉。</summary>
+    private readonly Dictionary<string, string> _pendingStatus = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>本地模型列表：已装=删除，下载中=停止，下了半截=继续，其余=下载。</summary>
     private void BuildModelList()
     {
         ModelList.Children.Clear();
+        _modelStatus.Clear();
 
         var installed = ModelCatalog.List()
             .Select(m => System.IO.Path.GetFileName(m.FullPath))
@@ -351,10 +371,27 @@ public partial class SettingsWindow : Window
             row.Children.Add(button);
 
             ModelList.Children.Add(row);
+
+            // 进度条和结果文案都挂在这条模型自己下面：哪个在下，进度就显示在哪个下面
+            var bar = new ProgressBar { Height = 4, Minimum = 0, Maximum = 1 };
+            var text = new TextBlock { FontSize = 11, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
+            var host = new Border
+            {
+                IsVisible = false,
+                Margin = new Thickness(0, 0, 0, 2),
+                Child = new StackPanel { Spacing = 3, Children = { bar, text } }
+            };
+
+            ModelList.Children.Add(host);
+            _modelStatus[model.FileName] = (host, bar, text);
+
             ModelList.Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.Parse("#2A2A31")) });
 
             _modelSignature += $"{model.FileName}:{(done ? "done" : active ? "active" : half ? "half" : "new")};";
         }
+
+        // 重建后把之前打过的提示补回去（删除/停止这类操作会触发重建）
+        ApplyPendingStatuses();
 
         UpdateDownloadStatus();
     }
@@ -370,10 +407,13 @@ public partial class SettingsWindow : Window
     /// <summary>按钮只有四种含义：下载 / 继续 / 停止 / 删除。</summary>
     private async void OnModelAction(ModelSuggestion model)
     {
+        // 新动作开始：之前残留的瞬时提示作废
+        _pendingStatus.Clear();
+
         if (ModelDownloads.IsActive(model))
         {
             ModelDownloads.Cancel(model);
-            DownloadStatus.Text = Loc.T("Settings.Model.Stopping", model.Display);
+            ShowModelStatus(model.FileName, Loc.T("Settings.Model.Stopping", model.Display));
             return;
         }
 
@@ -393,16 +433,16 @@ public partial class SettingsWindow : Window
 
             if (!ModelDownloads.Delete(model))
             {
-                DownloadStatus.Text = Loc.T("Settings.Model.Downloading");
+                ShowModelStatus(model.FileName, Loc.T("Settings.Model.Downloading"));
                 return;
             }
 
-            DownloadStatus.Text = Loc.T("Settings.Model.Deleted", model.Display);
+            ShowModelStatus(model.FileName, Loc.T("Settings.Model.Deleted", model.Display));
             BuildModelList();
             return;
         }
 
-        DownloadStatus.Text = Loc.T("Settings.Model.Connecting", model.Display);
+        ShowModelStatus(model.FileName, Loc.T("Settings.Model.Connecting", model.Display));
         ModelDownloads.Start(model);
     }
 
@@ -442,21 +482,60 @@ public partial class SettingsWindow : Window
         return builder.ToString();
     }
 
-    /// <summary>进度条显示正在下的那个；没在下的就显示最近一次的结果。</summary>
+    /// <summary>在某条模型下面显示一行状态（不动进度条）。</summary>
+    private void ShowModelStatus(string fileName, string text)
+    {
+        _pendingStatus[fileName] = text;
+
+        if (!_modelStatus.TryGetValue(fileName, out var slot))
+            return;
+
+        slot.Host.IsVisible = true;
+        slot.Text.Text = text;
+    }
+
+    /// <summary>当前在下的那条模型下面显示进度；没在下就显示最近一次的结果。</summary>
+    private void ApplyPendingStatuses()
+    {
+        foreach (var pending in _pendingStatus)
+        {
+            if (_modelStatus.TryGetValue(pending.Key, out var slot))
+            {
+                slot.Host.IsVisible = true;
+                slot.Text.Text = pending.Value;
+            }
+        }
+    }
+
     private void UpdateDownloadStatus()
     {
+        foreach (var slot in _modelStatus.Values)
+        {
+            slot.Host.IsVisible = false;
+            slot.Text.Text = string.Empty;
+            slot.Bar.Value = 0;
+        }
+
+        // 瞬时提示（已删除 / 正在停止…）要留到下一次真实动作，别在同一帧就被清掉
+        ApplyPendingStatuses();
+
         var running = ModelCatalog.Suggestions
             .Select(ModelDownloads.Get)
             .FirstOrDefault(j => j is { Running: true });
 
         if (running is not null)
         {
-            DownloadBar.Value = running.Fraction;
-            DownloadStatus.Text = running.Total > 0
-                ? Loc.T("Settings.Model.Progress", running.Model.Display, running.Source,
-                    running.Received / 1048576.0, running.Total / 1048576.0, running.Fraction)
-                : Loc.T("Settings.Model.ProgressUnknown", running.Model.Display, running.Source,
-                    running.Received / 1048576.0);
+            if (_modelStatus.TryGetValue(running.Model.FileName, out var slot))
+            {
+                slot.Host.IsVisible = true;
+                slot.Bar.Value = running.Fraction;
+                slot.Text.Text = running.Total > 0
+                    ? Loc.T("Settings.Model.Progress", running.Model.Display, running.Source,
+                        running.Received / 1048576.0, running.Total / 1048576.0, running.Fraction)
+                    : Loc.T("Settings.Model.ProgressUnknown", running.Model.Display, running.Source,
+                        running.Received / 1048576.0);
+            }
+
             return;
         }
 
@@ -466,14 +545,12 @@ public partial class SettingsWindow : Window
             .OrderByDescending(j => j!.FinishedAt)
             .FirstOrDefault();
 
-        if (last is null)
-        {
-            DownloadBar.Value = 0;
+        if (last is null || !_modelStatus.TryGetValue(last.Model.FileName, out var done))
             return;
-        }
 
-        DownloadBar.Value = last.Succeeded ? 1 : 0;
-        DownloadStatus.Text = last.Succeeded
+        done.Host.IsVisible = true;
+        done.Bar.Value = last.Succeeded ? 1 : 0;
+        done.Text.Text = last.Succeeded
             ? Loc.T("Settings.Model.Downloaded", last.Model.Display, last.Model.SizeLabel)
             : Loc.T("Settings.Model.StatusLine", last.Model.Display, last.Error);
     }
@@ -611,6 +688,56 @@ public partial class SettingsWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>按需下载 Vulkan 原生库：多镜像降级，下完直接可用，不会撑大安装包。</summary>
+    private async void OnDownloadGpu(object? sender, RoutedEventArgs e)
+    {
+        if (WhisperRuntimeDownloader.IsRunning)
+            return;
+
+        GpuDownloadButton.IsEnabled = false;
+        GpuDownloadStatus.IsVisible = true;
+        GpuDownloadStatus.Text = Loc.T("Settings.Gpu.Downloading");
+
+        var progress = new Progress<RuntimeDownloadProgress>(p =>
+        {
+            GpuDownloadStatus.Text = p.Total > 0
+                ? Loc.T("Settings.Gpu.DownloadingProgress", p.Fraction)
+                : Loc.T("Settings.Gpu.DownloadingUnknown", p.Received / 1048576.0);
+        });
+
+        try
+        {
+            if (await WhisperRuntimeDownloader.DownloadAsync(progress))
+            {
+                GpuCheck.IsChecked = true;
+                GpuDownloadButton.IsVisible = false;
+                GpuDownloadStatus.Text = Loc.T("Settings.Gpu.Downloaded");
+            }
+            else
+            {
+                GpuDownloadStatus.Text = Loc.T("Settings.Gpu.DownloadFailed", Loc.T("Settings.Gpu.DownloadEmpty"));
+            }
+        }
+        catch (Exception ex)
+        {
+            GpuDownloadStatus.Text = Loc.T("Settings.Gpu.DownloadFailed", ex.Message);
+        }
+        finally
+        {
+            GpuDownloadButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>没有 GPU 原生库时，勾上也不会加速：给安装说明后把勾去掉。</summary>
+    private void OnGpuClicked(object? sender, RoutedEventArgs e)
+    {
+        if (WhisperRuntimeInfo.GpuAvailable)
+            return;
+
+        GpuCheck.IsChecked = false;
+        _ = GpuHint.ShowAsync(this);
+    }
+
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
 
     /// <summary>把所有表单的值收回副本并通知调用方写盘。</summary>
@@ -628,6 +755,10 @@ public partial class SettingsWindow : Window
         result.TeleAiApiKey = TeleAiApiKey.Text?.Trim() ?? string.Empty;
         result.Denoise = DenoiseCheck.IsChecked == true;
         result.Vad = VadCheck.IsChecked == true;
+        // 没有 GPU 原生库时不覆盖用户原来的选择：否则放好 dll 重启后也不会自动点亮，
+        // 与弹窗里「重启后默认开启」的说法对不上。
+        if (WhisperRuntimeInfo.GpuAvailable)
+            result.UseGpu = GpuCheck.IsChecked == true;
 
         Saved?.Invoke(result);
     }

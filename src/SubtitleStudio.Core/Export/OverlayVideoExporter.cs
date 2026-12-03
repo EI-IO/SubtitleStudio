@@ -7,8 +7,8 @@ namespace SubtitleStudio.Core.Export;
 
 public enum OverlayFormat
 {
-    /// <summary>带 alpha 的 WebM（VP9），主流剪辑软件都认。</summary>
-    WebmVp9Alpha,
+    /// <summary>带 alpha 的 MKV（VP9），主流剪辑软件都认。</summary>
+    MatroskaVp9Alpha,
 
     /// <summary>带 alpha 的 MOV（ProRes 4444），体积大但兼容性最好。</summary>
     MovProRes4444,
@@ -32,13 +32,49 @@ public sealed record OverlayExportRequest(
 
     /// <summary>紧凑画布（画面就是字幕本身）时文字垂直居中。</summary>
     public bool CenterVertically { get; init; }
+
+    /// <summary>质量参数 CRF：VP9 默认 30（0～63），x264 默认 20（0～51）；null 表示用默认值。</summary>
+    public int? Crf { get; init; }
+
+    /// <summary>目标码率或码率上限，例如 8M；空表示纯 CRF 恒定质量。</summary>
+    public string? Bitrate { get; init; }
+
+    /// <summary>x264 预设（ultrafast…veryslow）；不认识的值按 medium 处理。</summary>
+    public string? Preset { get; init; }
+
+    /// <summary>VP9 的 -cpu-used（0～8）：越小越慢、质量越好，默认 2。</summary>
+    public int? CpuUsed { get; init; }
+
+    /// <summary>要把原音轨混进成品的源文件；null 表示只要画面（默认）。</summary>
+    public string? AudioSource { get; init; }
+
+    /// <summary>音频起点（秒）：配合区间导出，从源文件的这个位置开始取声音。</summary>
+    public double AudioStart { get; init; }
+
+    /// <summary>要用的音轨在这条输入里的序号（0 = 第一条音轨）。</summary>
+    public int AudioOrdinal { get; init; }
 }
 
 public static class OverlayVideoExporter
 {
+    /// <summary>白名单校验 x264 预设名，避免把界面上的任意字符串直接塞给 ffmpeg。</summary>
+    private static string? NormalizePreset(string? preset) => preset?.Trim().ToLowerInvariant() switch
+    {
+        "ultrafast" => "ultrafast",
+        "superfast" => "superfast",
+        "veryfast" => "veryfast",
+        "faster" => "faster",
+        "fast" => "fast",
+        "medium" => "medium",
+        "slow" => "slow",
+        "slower" => "slower",
+        "veryslow" => "veryslow",
+        _ => null
+    };
+
     public static string ExtensionOf(OverlayFormat format) => format switch
     {
-        OverlayFormat.WebmVp9Alpha => ".webm",
+        OverlayFormat.MatroskaVp9Alpha => ".mkv",
         OverlayFormat.MovProRes4444 => ".mov",
         _ => ".mp4"
     };
@@ -57,6 +93,11 @@ public static class OverlayVideoExporter
         var fps = Math.Clamp(request.Fps, 1, 120);
         var totalFrames = Math.Max(1, (int)Math.Ceiling(request.Duration * fps));
 
+        // 编码参数：界面上填了就按填的来，没填用各格式的老默认值
+        var bitrate = string.IsNullOrWhiteSpace(request.Bitrate) ? null : request.Bitrate.Trim();
+        var preset = NormalizePreset(request.Preset);
+        var cpuUsed = Math.Clamp(request.CpuUsed ?? 2, 0, 8);
+
         var dir = Path.GetDirectoryName(request.OutputPath);
         if (!string.IsNullOrEmpty(dir))
         {
@@ -71,23 +112,44 @@ public static class OverlayVideoExporter
             "-pixel_format", "bgra",
             "-video_size", $"{width}x{height}",
             "-framerate", fps.ToString("0.###", CultureInfo.InvariantCulture),
-            "-i", "-",
-            "-an"
+            "-i", "pipe:0"
         };
+
+        // 带音频导出：再挂一路源文件当音频输入；-ss 只作用于这一路（画面是逐帧喂进来的）
+        var audioSource = string.IsNullOrWhiteSpace(request.AudioSource) ? null : request.AudioSource.Trim();
+        if (audioSource is null)
+        {
+            args.Add("-an");
+        }
+        else
+        {
+            if (request.AudioStart > 0)
+            {
+                args.Add("-ss");
+                args.Add(request.AudioStart.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+
+            args.Add("-i");
+            args.Add(audioSource);
+            args.Add("-map");
+            args.Add("0:v:0");
+            args.Add("-map");
+            args.Add($"1:a:{Math.Max(0, request.AudioOrdinal)}");
+        }
 
         switch (request.Format)
         {
-            case OverlayFormat.WebmVp9Alpha:
+            case OverlayFormat.MatroskaVp9Alpha:
                 args.AddRange(new[]
                 {
                     "-c:v", "libvpx-vp9",
                     "-pix_fmt", "yuva420p",
                     "-auto-alt-ref", "0",
                     "-b:v", "0",
-                    "-crf", "30",
+                    "-crf", Math.Clamp(request.Crf ?? 30, 0, 63).ToString(CultureInfo.InvariantCulture),
                     "-row-mt", "1",
                     "-deadline", "good",
-                    "-cpu-used", "2"
+                    "-cpu-used", cpuUsed.ToString(CultureInfo.InvariantCulture)
                 });
                 break;
 
@@ -106,11 +168,41 @@ public static class OverlayVideoExporter
                 {
                     "-c:v", "libx264",
                     "-pix_fmt", "yuv420p",
-                    "-preset", "medium",
-                    "-crf", "20",
+                    "-preset", preset ?? "medium",
+                    "-crf", Math.Clamp(request.Crf ?? 20, 0, 51).ToString(CultureInfo.InvariantCulture),
                     "-movflags", "+faststart"
                 });
                 break;
+        }
+
+        // 填了码率就作为码率上限（VP9 / x264 都认）；不填则纯 CRF 质量优先
+        if (bitrate is not null)
+        {
+            args.Add("-b:v");
+            args.Add(bitrate);
+        }
+
+        // 容器决定音频编码：MKV 里装 Opus（也认 Vorbis），MOV 走 PCM，MP4 走 AAC
+        if (audioSource is not null)
+        {
+            switch (request.Format)
+            {
+                case OverlayFormat.MatroskaVp9Alpha:
+                    args.AddRange(new[] { "-c:a", "libopus", "-b:a", "128k" });
+                    break;
+
+                case OverlayFormat.MovProRes4444:
+                    args.AddRange(new[] { "-c:a", "pcm_s16le" });
+                    break;
+
+                default:
+                    args.AddRange(new[] { "-c:a", "aac", "-b:a", "192k" });
+                    break;
+            }
+
+            // 声音比画面长时按画面长度截断（画面长度由喂进去的帧数决定）
+            args.Add("-t");
+            args.Add(request.Duration.ToString("0.###", CultureInfo.InvariantCulture));
         }
 
         args.Add("-progress");

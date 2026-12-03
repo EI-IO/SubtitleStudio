@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using SubtitleStudio.Core.Asr;
 using SubtitleStudio.Core.Media;
@@ -61,7 +62,9 @@ public static class CliBridge
         string modelPath,
         string? language,
         IProgress<AsrProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int threads = 0,
+        bool useGpu = true)
     {
         var cli = Locate() ?? throw new FileNotFoundException(Loc.T("Error.CliMissing"));
 
@@ -86,6 +89,16 @@ public static class CliBridge
             start.ArgumentList.Add("--lang");
             start.ArgumentList.Add(language);
         }
+
+        // 线程数与 GPU 开关都交给 CLI：以前线程数写死在 provider 里只用一半核心
+        if (threads > 0)
+        {
+            start.ArgumentList.Add("--threads");
+            start.ArgumentList.Add(threads.ToString(CultureInfo.InvariantCulture));
+        }
+
+        start.ArgumentList.Add("--gpu");
+        start.ArgumentList.Add(useGpu ? "1" : "0");
 
         using var process = new Process { StartInfo = start, EnableRaisingEvents = true };
         var errors = new List<string>();

@@ -58,6 +58,12 @@ public sealed partial class TrackItem : ObservableObject
 
     [ObservableProperty] private double _progress;
 
+    /// <summary>导入后预先抽好的 16kHz 单声道 wav；识别直接复用，没有就现场抽。</summary>
+    public string? AudioPath { get; set; }
+
+    /// <summary>上面那份缓存音轨抽的时候有没有降噪；用户改了降噪设置就得重抽。</summary>
+    public bool AudioDenoised { get; set; }
+
     /// <summary>导出透明字幕视频时是否包含这条音轨。</summary>
     [ObservableProperty] private bool _exportEnabled = true;
 

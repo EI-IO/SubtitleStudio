@@ -13,6 +13,9 @@ public sealed class CueItem : ObservableObject
 
     public SubtitleCue Model { get; }
 
+    /// <summary>Preview 的子串拼接结果。列表滚动时这个属性每条每帧都被读，缓存起来省掉每次的字符串分配。</summary>
+    private string? _preview;
+
     /// <summary>文本即将被写入（写入前触发）：撤销栈靠它留快照。</summary>
     public event EventHandler? TextEditing;
 
@@ -33,6 +36,7 @@ public sealed class CueItem : ObservableObject
             // 改之前先让撤销栈留快照（写进去之后再留就晚了）
             TextEditing?.Invoke(this, EventArgs.Empty);
             Model.Text = value ?? string.Empty;
+            _preview = null;
             OnPropertyChanged();
             OnPropertyChanged(nameof(Preview));
             Edited?.Invoke(this, EventArgs.Empty);
@@ -42,7 +46,7 @@ public sealed class CueItem : ObservableObject
     /// <summary>列表里只显示中点时间：起止都摆出来太挤，中点足够定位这条字幕在时间轴上的位置。</summary>
     public string TimeLabel => Format((Model.Start + Model.End) / 2);
 
-    public string Preview => Model.Text.Length <= 28 ? Model.Text : Model.Text[..28] + "…";
+    public string Preview => _preview ??= Model.Text.Length <= 28 ? Model.Text : Model.Text[..28] + "…";
 
     public void MoveTo(double start, double end)
     {
@@ -64,6 +68,7 @@ public sealed class CueItem : ObservableObject
         Model.Start = Math.Max(0, start);
         Model.End = Math.Max(Model.Start + 0.1, end);
         Model.Text = text ?? string.Empty;
+        _preview = null;
 
         OnPropertyChanged(nameof(Text));
         OnPropertyChanged(nameof(Preview));

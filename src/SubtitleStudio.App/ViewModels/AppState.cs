@@ -5,6 +5,7 @@ using Dock.Model.Core;
 using SubtitleStudio.App.Docking;
 using SubtitleStudio.App.Services;
 using SubtitleStudio.Core.Asr;
+using SubtitleStudio.Core.Export;
 using SubtitleStudio.Core.Media;
 using SubtitleStudio.Core.Models;
 
@@ -19,7 +20,10 @@ public sealed partial class AppState : ObservableObject
     public AppState()
     {
         QualityOptions = BuildQualityOptions();
+        PresetOptions = BuildPresetOptions();
         _quality = QualityOptions[1];
+        _selectedPreset = PresetOptions[3];
+        ApplyExportSettings();
 
         var factory = new DockFactory(this);
         _layout = factory.CreateLayout();
@@ -495,11 +499,60 @@ public sealed partial class AppState : ObservableObject
     [ObservableProperty]
     private QualityChoice _quality;
 
+    /// <summary>x264 预设下拉（只有 MP4 分支用得上，选了别的格式也不报错）。</summary>
+    public IReadOnlyList<PresetChoice> PresetOptions { get; }
+
+    [ObservableProperty] private PresetChoice _selectedPreset;
+
+    /// <summary>自定义清晰度的字号倍率（Quality 选「自定义」时才生效）。</summary>
+    [ObservableProperty] private double _customScale = 1.5;
+
+    /// <summary>编码 CRF；null 表示用默认值（VP9 30 / x264 20）。</summary>
+    [ObservableProperty] private int? _exportCrf;
+
+    /// <summary>目标码率或码率上限，例如 8M；空表示纯 CRF。</summary>
+    [ObservableProperty] private string _exportBitrate = string.Empty;
+
+    /// <summary>导出视频时把素材原音轨一起混进去（素材没有音轨时这项不可用）。</summary>
+    [ObservableProperty] private bool _exportWithAudio;
+
+    /// <summary>只导出选中字幕所在的时间区间：改一分钟的片段不用重渲全片。</summary>
+    [ObservableProperty] private bool _exportRangeOnly;
+
+    /// <summary>导出区间（秒，相对素材开头）。</summary>
+    [ObservableProperty] private double _exportRangeStart;
+
+    [ObservableProperty] private double _exportRangeEnd;
+
+    /// <summary>当前素材有音轨才能勾「带音频导出」。</summary>
+    public bool CanExportAudio => Media?.HasAudio == true;
+
+    /// <summary>当前选的是不是「自定义」清晰度档。</summary>
+    public bool IsCustomQuality => Quality.Value == SubtitleStudio.Core.Export.OverlayQuality.Custom;
+
+    /// <summary>导出真正用的字号倍率：自定义档取界面上的数值，其它档取档位自带的倍率。</summary>
+    public double EffectiveScale => Quality.Value == SubtitleStudio.Core.Export.OverlayQuality.Custom
+        ? Math.Clamp(CustomScale, 0.25, 4)
+        : Quality.Value.ScaleOf();
+
     private static QualityChoice[] BuildQualityOptions() =>
     [
         new(SubtitleStudio.Core.Export.OverlayQuality.Sd, Loc.T("Quality.Sd")),
         new(SubtitleStudio.Core.Export.OverlayQuality.Hd, Loc.T("Quality.Hd")),
-        new(SubtitleStudio.Core.Export.OverlayQuality.Uhd, Loc.T("Quality.Uhd"))
+        new(SubtitleStudio.Core.Export.OverlayQuality.Uhd, Loc.T("Quality.Uhd")),
+        new(SubtitleStudio.Core.Export.OverlayQuality.Custom, Loc.T("Quality.Custom"))
+    ];
+
+    /// <summary>x264 预设下拉项；第一项「默认」交给 ffmpeg 按 medium 处理，索引 3 就是 medium。</summary>
+    private static PresetChoice[] BuildPresetOptions() =>
+    [
+        new(string.Empty, Loc.T("Export.Preset.Default")),
+        new("ultrafast", Loc.T("Export.Preset.Ultrafast")),
+        new("veryfast", Loc.T("Export.Preset.Veryfast")),
+        new("fast", Loc.T("Export.Preset.Fast")),
+        new("medium", Loc.T("Export.Preset.Medium")),
+        new("slow", Loc.T("Export.Preset.Slow")),
+        new("veryslow", Loc.T("Export.Preset.VerySlow"))
     ];
 
     /// <summary>切语言后刷新下拉里的档位名称，选中项不变。</summary>
@@ -507,6 +560,13 @@ public sealed partial class AppState : ObservableObject
     {
         foreach (var option in BuildQualityOptions())
             QualityOptions.First(q => q.Value == option.Value).Name = option.Name;
+
+        foreach (var option in BuildPresetOptions())
+        {
+            if (PresetOptions.FirstOrDefault(p => p.Value == option.Value) is { } target)
+                target.Name = option.Name;
+        }
+
         OnPropertyChanged(nameof(ExportLayoutHint));
     }
 
@@ -519,7 +579,7 @@ public sealed partial class AppState : ObservableObject
             {
                 var cues = Cues.Select(c => c.Model).ToList();
                 var layout = SubtitleStudio.Core.Export.OverlayLayout.Measure(
-                    cues, Style, Quality.Value);
+                    cues, Style, Quality.Value, EffectiveScale);
                 return Loc.T("Export.LayoutHint", layout.Width, layout.Height, layout.Lines, layout.MaxChars);
             }
             catch
@@ -530,7 +590,68 @@ public sealed partial class AppState : ObservableObject
     }
 
     partial void OnQualityChanged(QualityChoice value)
-        => OnPropertyChanged(nameof(ExportLayoutHint));
+    {
+        OnPropertyChanged(nameof(IsCustomQuality));
+        OnPropertyChanged(nameof(ExportLayoutHint));
+    }
+
+    partial void OnCustomScaleChanged(double value) => OnPropertyChanged(nameof(ExportLayoutHint));
+
+    /// <summary>打开区间导出时，区间还是空的就先对到当前选中的字幕上。</summary>
+    partial void OnExportRangeOnlyChanged(bool value)
+    {
+        if (value && ExportRangeEnd <= ExportRangeStart)
+            UseSelectedCueRange();
+    }
+
+    /// <summary>「取选中」：把区间端点对到当前选中的字幕上；没选中就整段素材。</summary>
+    public void UseSelectedCueRange()
+    {
+        if (SelectedCue is { } cue)
+        {
+            ExportRangeStart = cue.Start;
+            ExportRangeEnd = cue.End;
+        }
+        else
+        {
+            ExportRangeStart = 0;
+            ExportRangeEnd = Math.Max(0.5, Duration);
+        }
+    }
+
+    /// <summary>把设置里存的导出选项搬回界面属性（启动时一次）。</summary>
+    private void ApplyExportSettings()
+    {
+        Quality = QualityOptions[Math.Clamp(Settings.ExportQualityLevel, 0, QualityOptions.Count - 1)];
+        CustomScale = Math.Clamp(Settings.ExportCustomScale, 0.25, 4);
+        ExportCrf = Settings.ExportCrf is { } crf ? Math.Clamp(crf, 0, 63) : null;
+        ExportBitrate = Settings.ExportBitrate ?? string.Empty;
+        SelectedPreset = PresetOptions.FirstOrDefault(p => p.Value == Settings.ExportPreset) ?? PresetOptions[3];
+        ExportWithAudio = Settings.ExportWithAudio;
+        ExportRangeEnd = Math.Max(0.5, Duration);
+    }
+
+    /// <summary>导出开始时把当前选项写回设置（一次导出只落一次盘）。</summary>
+    public void SaveExportSettings()
+    {
+        var level = 0;
+        for (var i = 0; i < QualityOptions.Count; i++)
+        {
+            if (ReferenceEquals(QualityOptions[i], Quality))
+            {
+                level = i;
+                break;
+            }
+        }
+
+        Settings.ExportQualityLevel = level;
+        Settings.ExportCustomScale = Math.Clamp(CustomScale, 0.25, 4);
+        Settings.ExportCrf = ExportCrf is { } crf ? Math.Clamp(crf, 0, 63) : null;
+        Settings.ExportBitrate = ExportBitrate?.Trim() ?? string.Empty;
+        Settings.ExportPreset = SelectedPreset?.Value ?? string.Empty;
+        Settings.ExportWithAudio = ExportWithAudio;
+        SaveSettings();
+    }
 
     /// <summary>当前错误是不是权限问题（是的话界面会给一个「以管理员重启」的按钮）。</summary>
     [ObservableProperty] private bool _errorIsPermission;
@@ -568,6 +689,18 @@ public sealed partial class AppState : ObservableObject
         OnPropertyChanged(nameof(PreviewWidth));
         OnPropertyChanged(nameof(PreviewHeight));
         OnPropertyChanged(nameof(MediaTitle));
+        OnPropertyChanged(nameof(CanExportAudio));
+
+        // 换素材后区间端点回到新素材全长。启动时 Duration 还是 0，
+        // ApplyExportSettings 只能先给 0.5s，不同步的话一勾「区间导出」就只剩半秒。
+        ResetExportRange();
+    }
+
+    /// <summary>区间导出端点回到「整段素材」。</summary>
+    private void ResetExportRange()
+    {
+        ExportRangeStart = 0;
+        ExportRangeEnd = Math.Max(0.5, Duration);
     }
 
     partial void OnSelectedTrackChanged(TrackItem? value)
@@ -579,10 +712,14 @@ public sealed partial class AppState : ObservableObject
         OnPropertyChanged(nameof(CuesHeader));
         SelectedCue = value?.Cues.FirstOrDefault();
 
-        if (value is { Language: { Length: > 0 } })
-            Status = Loc.T("Status.TrackSummary", value.LabelShort, value.Cues.Count, value.Language);
-        else if (value is not null)
-            Status = $"{value.LabelShort} · {value.Status}";
+        // 识别进行中时状态栏由识别流程更新，别被「切到一条已完成的轨道」写成完成
+        if (!IsBusy)
+        {
+            if (value is { Language: { Length: > 0 } })
+                Status = Loc.T("Status.TrackSummary", value.LabelShort, value.Cues.Count, value.Language);
+            else if (value is not null)
+                Status = $"{value.LabelShort} · {value.Status}";
+        }
 
         SchedulePreview();
     }
@@ -598,6 +735,22 @@ public sealed partial class AppState : ObservableObject
         OnPropertyChanged(nameof(Waveform));
         OnPropertyChanged(nameof(ExportLayoutHint));
     }
+}
+
+/// <summary>预设下拉项：Value 是传给 ffmpeg 的名字（空表示默认），Name 是当前语言的显示名。</summary>
+public sealed partial class PresetChoice : ObservableObject
+{
+    public PresetChoice(string value, string name)
+    {
+        Value = value;
+        _name = name;
+    }
+
+    public string Value { get; }
+
+    [ObservableProperty] private string _name;
+
+    public override string ToString() => Name;
 }
 
 /// <summary>清晰度下拉项：Value 给导出用，Name 是当前语言的显示名（可原地更新）。</summary>

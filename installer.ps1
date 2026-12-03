@@ -70,3 +70,10 @@ try {
 $setup = Join-Path $root ("dist\{0}.exe" -f $outputBase)
 if (-not (Test-Path $setup)) { throw "没生成安装包：$setup" }
 Write-Host ("`nOK -> {0}  ({1:0.0} MB)" -f $setup, ((Get-Item $setup).Length / 1MB))
+
+# 安装包是给用户双击的：把完整性标签抬到 Medium，免得沙箱留下的 Low 标签让 Inno
+# 解包到 %TEMP% 时被拒（「无法创建目录 is-xxx.tmp 错误 5」）。失败不影响产物。
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& icacls $setup /setintegritylevel Medium /q 2>&1 | Out-Null
+$ErrorActionPreference = $prevEap

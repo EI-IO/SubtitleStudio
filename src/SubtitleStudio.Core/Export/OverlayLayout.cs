@@ -18,9 +18,11 @@ public sealed record OverlayLayout(int Width, int Height, double Scale, int Line
     public static OverlayLayout Measure(
         IReadOnlyList<SubtitleCue> cues,
         CueStyle style,
-        OverlayQuality quality = OverlayQuality.Hd)
+        OverlayQuality quality = OverlayQuality.Hd,
+        double customScale = 0)
     {
-        var scale = quality.ScaleOf();
+        // 自定义档：界面填多少就是多少，夹在 0.25～4 之间；其它档忽略这个参数
+        var scale = customScale > 0 ? Math.Clamp(customScale, 0.25, 4) : quality.ScaleOf();
         var fontPx = (float)Math.Max(6, style.FontSize * scale);
         var maxChars = Math.Clamp(style.MaxCharsPerLine <= 0 ? HardMaxChars : style.MaxCharsPerLine, 4, HardMaxChars);
         var (typeface, fromFile) = SubtitleLayerRenderer.ResolveTypefaceFor(style);

@@ -45,12 +45,18 @@ public static class WaveformBuilder
             "-map", map,
             "-vn", "-ac", "1",
             "-ar", DecodeSampleRate.ToString(CultureInfo.InvariantCulture),
-            "-f", "s16le",
+            // 走 wav 容器而不是裸 s16le：裸 PCM 复用器不是每个 ffmpeg 构建都带，
+            // wav 人人都有；这里把 header 剥掉，只把 data 块后面的 PCM 当样本读。
+            "-f", "wav",
             "-"
         }, redirectStdout: true);
 
         var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
         var stream = process.StandardOutput.BaseStream;
+
+        if (!await SkipToDataChunkAsync(stream, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("ffmpeg 没有输出 wav 数据块，无法生成波形。");
+
         var buffer = new byte[1 << 16];
         var leftover = 0;
         long samplesRead = 0;
@@ -138,5 +144,55 @@ public static class WaveformBuilder
             PeaksPerSecond = peaksPerSecond,
             Duration = durationSeconds
         };
+    }
+
+    /// <summary>读掉 RIFF/WAVE 头与 fmt、LIST 之类的块，停在 data 块的 PCM 起点。</summary>
+    private static async Task<bool> SkipToDataChunkAsync(Stream stream, CancellationToken token)
+    {
+        var header = new byte[12];
+        if (!await ReadExactAsync(stream, header, token).ConfigureAwait(false))
+            return false;
+
+        if (header[0] != (byte)'R' || header[1] != (byte)'I' || header[2] != (byte)'F' || header[3] != (byte)'F')
+            return false;
+
+        while (true)
+        {
+            var chunk = new byte[8];
+            if (!await ReadExactAsync(stream, chunk, token).ConfigureAwait(false))
+                return false;
+
+            var id = System.Text.Encoding.ASCII.GetString(chunk, 0, 4);
+            if (id == "data")
+                return true;
+
+            var size = BitConverter.ToUInt32(chunk, 4);
+            if (size == uint.MaxValue)
+                return false;
+
+            var skip = (long)size + size % 2; // 块按偶数字节对齐
+            var scratch = new byte[8192];
+            while (skip > 0)
+            {
+                var want = (int)Math.Min(scratch.Length, skip);
+                var read = await stream.ReadAsync(scratch.AsMemory(0, want), token).ConfigureAwait(false);
+                if (read <= 0)
+                    return false;
+                skip -= read;
+            }
+        }
+    }
+
+    private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken token)
+    {
+        var offset = 0;
+        while (offset < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(offset), token).ConfigureAwait(false);
+            if (read <= 0)
+                return false;
+            offset += read;
+        }
+        return true;
     }
 }

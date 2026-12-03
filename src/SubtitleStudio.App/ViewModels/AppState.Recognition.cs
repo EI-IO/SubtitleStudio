@@ -79,6 +79,13 @@ public sealed partial class AppState
                 ? Loc.T("AudioInfo.LocalWhisper", ModelCatalog.DisplayName(modelPath!))
                 : ModelLabel;
 
+            // 重新识别前清掉上一轮的进度和「完成」：没跑到的轨道不该显示完成
+            foreach (var track in tracks)
+            {
+                track.Progress = 0;
+                track.Status = Loc.T("Track.Waiting");
+            }
+
             for (var i = 0; i < tracks.Count; i++)
             {
                 if (_stopRequested)
@@ -126,28 +133,48 @@ public sealed partial class AppState
         var media = Media!;
         var slice = 1.0 / total;
         var baseProgress = index * slice;
+
+        // 导入时已经预抽过音轨的话，等它收尾后直接拿现成的，省掉一次整片解码
+        await WaitAudioPreparationAsync(track);
+
         var temp = TempWorkspace.CreateFilePath(media.Path, ".wav");
+        var ownsTemp = true;
 
         try
         {
             track.Status = Loc.T("Track.Extracting");
             track.Progress = 0;
-            BusyText = Loc.T("Busy.ExtractingTrack", track.LabelShort);
 
-            var extractProgress = new Progress<double>(p =>
+            if (track.AudioPath is { } cached &&
+                File.Exists(cached) &&
+                track.AudioDenoised == Settings.Denoise)
             {
-                track.Progress = p * 0.25;
-                Progress = baseProgress + p * 0.25 * slice;
-            });
+                TempWorkspace.TryDelete(temp);
+                temp = cached;
+                ownsTemp = false;
+                track.Progress = 0.25;
+                Progress = baseProgress + 0.25 * slice;
+            }
+            else
+            {
+                BusyText = Loc.T("Busy.ExtractingTrack", track.LabelShort);
 
-            await AudioExtractor.ExtractWavAsync(
-                media.Path, temp, media.DurationSeconds, extractProgress,
-                cancellationToken: token, audioStreamIndex: track.Info.Index,
-                denoise: Settings.Denoise);
+                var extractProgress = new Progress<double>(p =>
+                {
+                    track.Progress = p * 0.25;
+                    Progress = baseProgress + p * 0.25 * slice;
+                });
+
+                await AudioExtractor.ExtractWavAsync(
+                    media.Path, temp, media.DurationSeconds, extractProgress,
+                    cancellationToken: token, audioStreamIndex: track.Info.Index,
+                    denoise: Settings.Denoise);
+            }
 
             token.ThrowIfCancellationRequested();
 
             track.Status = Loc.T("Track.Recognizing");
+            Status = $"{track.LabelShort} · {Loc.T("Track.Recognizing")}";
             BusyText = Loc.T("Busy.RecognizingWith", track.LabelShort,
                 isLocal ? Path.GetFileName(modelPath!) : ModelLabel);
 
@@ -155,7 +182,8 @@ public sealed partial class AppState
             {
                 track.Progress = 0.25 + p.Fraction * 0.75;
                 Progress = baseProgress + (0.25 + p.Fraction * 0.75) * slice;
-                if (!string.IsNullOrEmpty(p.Message))
+                // 单条轨道报「识别完成」时整个任务可能还没跑完，别把它留在进度条旁边
+                if (!string.IsNullOrEmpty(p.Message) && p.Fraction < 1)
                     BusyText = $"{track.LabelShort}: {p.Message}";
             });
 
@@ -198,7 +226,9 @@ public sealed partial class AppState
         }
         finally
         {
-            TempWorkspace.TryDelete(temp);
+            // 复用导入时抽好的音轨时不能删：后面别的音轨识别还要用
+            if (ownsTemp)
+                TempWorkspace.TryDelete(temp);
         }
     }
 
@@ -321,7 +351,9 @@ public sealed partial class AppState
         }
 
         // 走子进程：真能随时杀掉
-        var result = await CliBridge.TranscribeAsync(wavPath, modelPath!, null, progress, token);
+        // 线程数由 Core 自己按一半核心决定；GPU 有原生库且用户没关掉时才尝试
+        var result = await CliBridge.TranscribeAsync(wavPath, modelPath!, null, progress, token,
+            0, Settings.UseGpu && WhisperRuntimeInfo.GpuAvailable);
         var segments = result.Segments
             .Select(s => new AsrSegment(s.Text, s.Start, s.End))
             .ToList();

@@ -85,6 +85,15 @@ You can also add your own OpenAI-compatible speech recognition service: give it 
 - Recognized tracks keep their subtitles; stopping only ends the current track.
 - When a full run finishes, the button becomes **Re-recognize**.
 
+### Speed
+
+- Importing a file immediately extracts every audio track to 16 kHz mono wav, and recognition reuses it instead of decoding the media again. Those temp files are removed when you load another file or quit.
+- whisper always runs on half of the CPU cores (override with `--threads` on the command line), leaving headroom for the UI and ffmpeg.
+- **GPU acceleration** uses Vulkan, so it works on NVIDIA, AMD and Intel alike. The native libraries are not shipped in the installer (that keeps it tens of MB smaller): open **Settings → GPU acceleration** and click **Download Vulkan components**. About 35 MB is fetched from a NuGet mirror and installed into `%LOCALAPPDATA%\SubtitleStudio\whisper\vulkan`, after which the option can be enabled.
+- To prepare it offline, drop `whisper.dll` and `ggml-vulkan-whisper.dll` into that folder, or point `SUBTITLESTUDIO_WHISPER_LIB` at a folder of your own.
+- GPU drivers normally ship the Vulkan runtime (`vulkan-1.dll`). When it is missing, the app says what is missing and links to the official download page; restart the app afterwards.
+- Once enabled, recognition prefers the GPU and silently falls back to CPU if the libraries cannot be loaded (old driver, missing Vulkan runtime), so recognition never fails because of it.
+
 ### Cleaner audio
 
 **Denoise before recognition** is on by default. It removes low rumble and background noise before recognition, which usually improves results on noisy recordings. Clean recordings are not affected.
@@ -122,7 +131,7 @@ The style bar controls the font, size, text color, outline and distance from the
 
 - **Fonts:** the font menu lists system fonts and includes **Import other font…** for `.ttf`, `.otf` and `.ttc` files. Imported fonts are copied into your user profile and remain available after a restart; they do not have to be installed for the whole system.
 - **Colors:** click a color swatch to open a full palette with hue, shade, transparency and common colors. The preview updates as you choose. A hex value can also be typed directly.
-- **Quality:** Smooth, HD and Ultra set the render size. The current export size is shown next to the quality selector, for example `226×122 · 1 line · 20 chars/line`.
+- **Quality:** Smooth, HD and Ultra set the render size, and a **Custom** option accepts any factor from 0.25 to 4. The current export size is shown next to the quality selector, for example `226×122 · 1 line · 20 chars/line`.
 
 The preview shows the subtitle inside the full video frame. The exported overlay video is cropped around the subtitle text, so it is much smaller than the source frame. Each track can produce a differently sized overlay.
 
@@ -132,15 +141,24 @@ Choose **Export** in the preview panel:
 
 | Format | Use |
 |---|---|
-| WebM (VP9) | Transparent subtitle overlay for most editors. |
+| MKV (VP9) | Transparent subtitle overlay for most editors. |
 | MOV (ProRes 4444) | Transparent overlay for professional editing tools. |
 | MP4 (H.264) | Standard video, but no transparency. |
 | SRT / ASS / VTT | Subtitle files for players and other editors. |
 
+- **Range export**: only the segment between start and end is written. Video file names get a suffix such as `-clip-1m05s-2m30s`, and subtitle files contain just that segment rebased to 0 s so they line up with the clipped video.
+- **Export with audio**: the source audio track is muxed into the subtitle video (AAC for MP4, Opus for MKV, PCM for MOV). Unavailable when the media has no audio.
+- **Encoder settings**: CRF and bitrate can be set by hand; `auto` keeps the defaults (CRF 30 for MKV, 20 for MP4).
 - Exporting overlay video produces one file per ticked track that has subtitles.
 - Each track's audio can also be exported as `.m4a` from the button that appears when you hover over its row.
 - Exports use the source frame rate.
 - If an export fails, a red message appears at the bottom left. Hover over it to read the full text and click to copy it.
+
+## Tray
+
+While a recognition, export or import is running, closing the window does not quit: it minimizes to the tray and keeps working. The tray menu offers **Open file**, **Start recognition** and **Close**; clicking the tray icon brings the window back.
+
+To quit immediately use **Close** in the tray menu — it stops recognition and playback, deletes the cached track audio and exits, leaving no background work or temp files behind.
 
 ## Settings
 
@@ -148,6 +166,7 @@ Open **Settings** from the model menu.
 
 - **Providers:** the left side lists local and cloud recognition services. Click a row to edit it; the whole row is clickable. **Add model provider** adds an OpenAI-compatible service. **Test connection** checks the key and address and updates the available models.
 - **Local models:** download, resume, stop or delete models.
+- **GPU acceleration:** when ticked, local recognition prefers the GPU. If the Vulkan native libraries are missing, the **Download Vulkan components** button next to it fetches and installs them into your user folder; restart the app afterwards.
 - **Denoise before recognition:** toggle noise reduction.
 - Changes are saved automatically when the window closes; there is no Cancel button.
 - Window position, size and panel layout are remembered automatically.
@@ -167,11 +186,11 @@ On first launch the app asks you to choose a language; after that it remembers y
 - **Cannot write settings or exports:** if permissions are the cause, the app offers to restart with administrator rights.
 - **SmartScreen warning:** the installers are unsigned; choose **More info → Run anyway**.
 - **The app says ffmpeg is missing:** use the download links in the dialog, put the files in the folder shown there (or add ffmpeg to PATH), then click **Recheck**.
-- **No transparency in MP4:** MP4/H.264 does not support an alpha channel. Use WebM or MOV for overlays.
+- **No transparency in MP4:** MP4/H.264 does not support an alpha channel. Use MKV or MOV for overlays.
 
 ## Known limitations
 
-- MP4 exports cannot contain transparency; use WebM or MOV for overlays.
+- MP4 exports cannot contain transparency; use MKV or MOV for overlays.
 - Cloud recognition needs an API key; offline recognition needs a downloaded local model.
 - Long recordings are processed one track after another. You can stop at any time, but a stopped track starts again from the beginning.
 - Preview playback covers only the first 30 minutes of very long media.
@@ -180,6 +199,8 @@ On first launch the app asks you to choose a language; after that it remembers y
 ## Source code
 
 The source package contains the complete source code, build scripts, the MIT license and both README files. Developers can build and package the app with the included PowerShell scripts.
+
+`tools\fetch-whisper-gpu.ps1` downloads the Vulkan whisper native libraries into `tools\whisper\vulkan`, which is handy when debugging the GPU path from source (copy them into `bin\...\whisper\vulkan`). Published builds and installers do not include them; end users fetch the libraries from within the app.
 
 ---
 

@@ -85,6 +85,22 @@ public sealed partial class AppState
         }
     }
 
+    /// <summary>缩放时间轴，以红线（播放头）为锚点：缩放前后播放头在屏幕上的横坐标不变。</summary>
+    public void ZoomBy(double factor)
+    {
+        var before = PixelsPerSecond;
+        var next = Math.Clamp(before * factor, 8, 1200);
+
+        if (Math.Abs(next - before) < 0.001)
+            return;
+
+        var anchorTime = CurrentTime;
+        var anchorX = (anchorTime - ScrollSeconds) * before;
+
+        PixelsPerSecond = next;
+        ScrollSeconds = Math.Max(0, anchorTime - anchorX / next);
+    }
+
     /// <summary>把整条时间轴缩放到可视宽度。</summary>
     public void FitZoom(double viewWidth = 900)
     {

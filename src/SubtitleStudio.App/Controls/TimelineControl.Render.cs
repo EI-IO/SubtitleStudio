@@ -321,11 +321,22 @@ public sealed partial class TimelineControl
 
     private void DrawCues(DrawingContext context, AppState state, TrackItem track, Rect lane, bool trackSelected)
     {
-        foreach (var cue in track.Cues)
+        var cues = track.Cues;
+        if (cues.Count == 0)
+            return;
+
+        // 只画视口内的字幕：一小时素材动辄上千条，每条都要新建 FormattedText，
+        // 全量画一遍滚动就掉帧。字幕按开始时间有序，二分跳到第一条，越过右边界立刻停。
+        var visibleStart = XToTime(0);
+        for (var i = FirstVisibleIndex(cues, visibleStart); i < cues.Count; i++)
         {
+            var cue = cues[i];
+            if (TimeToX(cue.Start) > lane.Width + 4)
+                break;
+
             var x0 = TimeToX(cue.Start);
             var x1 = TimeToX(cue.End);
-            if (x1 < 0 || x0 > lane.Width)
+            if (x1 < 0)
                 continue;
 
             // 超出可见范围时允许画到边缘外一点，滚动时不会突然消失
@@ -358,6 +369,27 @@ public sealed partial class TimelineControl
                 context.DrawText(text, new Point(left + 4, rect.Y + 2));
             }
         }
+    }
+
+    /// <summary>二分找第一条可能还在视口里的字幕（起点可能在视口左边，但终点还在视口内）。</summary>
+    private static int FirstVisibleIndex(IReadOnlyList<CueItem> cues, double visibleStart)
+    {
+        var lo = 0;
+        var hi = cues.Count;
+        while (lo < hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            if (cues[mid].Start < visibleStart)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+
+        // 长字幕、或用户把块往前拖过，都可能让可见字幕排在 lo 前面：往回探几步兜底
+        var start = lo;
+        for (var step = 0; step < 64 && start > 0 && cues[start - 1].End >= visibleStart; step++)
+            start--;
+        return start;
     }
 
     private void DrawPlayhead(DrawingContext context, AppState state, double h)

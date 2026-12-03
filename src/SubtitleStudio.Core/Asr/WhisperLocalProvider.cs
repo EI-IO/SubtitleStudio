@@ -9,15 +9,68 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 {
     private readonly string _modelPath;
     private readonly int _threads;
+    private readonly bool _useGpu;
     private WhisperFactory? _factory;
 
-    public WhisperLocalProvider(string modelPath, int? threads = null)
+    public WhisperLocalProvider(string modelPath, int? threads = null, bool useGpu = true)
     {
         if (!File.Exists(modelPath))
             throw new FileNotFoundException("找不到 Whisper 模型文件", modelPath);
 
         _modelPath = modelPath;
-        _threads = threads ?? Math.Clamp(Environment.ProcessorCount / 2, 2, 12);
+
+        // 线程数按用户要求固定用一半核心（whisper.cpp 在这类机器上多线程收益有限，
+        // 留出余量给界面和 ffmpeg），只有命令行显式 --threads 才覆盖。
+        _threads = threads is > 0
+            ? Math.Clamp(threads.Value, 1, 64)
+            : Math.Clamp(Environment.ProcessorCount / 2, 2, 12);
+
+        _useGpu = useGpu;
+        ConfigureRuntime(useGpu);
+    }
+
+    /// <summary>
+    /// 选原生库：有 Vulkan 版 whisper 就把 Vulkan 排在 CPU 前面（NVIDIA / AMD / Intel 共用这一套），
+    /// 没有就是纯 CPU。原生库放在 whisper\vulkan，WhisperRuntimeInfo 负责找到它。
+    /// </summary>
+    private static void ConfigureRuntime(bool useGpu)
+    {
+        var order = new List<RuntimeLibrary>();
+
+        if (useGpu && WhisperRuntimeInfo.VulkanAvailable)
+        {
+            order.Add(RuntimeLibrary.Vulkan);
+            RuntimeOptions.LibraryPath = WhisperRuntimeInfo.VulkanLibraryFolder;
+        }
+
+        order.Add(RuntimeLibrary.Cpu);
+        order.Add(RuntimeLibrary.CpuNoAvx);
+        RuntimeOptions.RuntimeLibraryOrder = order;
+    }
+
+    /// <summary>GPU 后端加载失败（缺 cudart、驱动不支持之类）时退回纯 CPU 再试一次。</summary>
+    private static void ConfigureCpuOnly()
+    {
+        RuntimeOptions.LibraryPath = null;
+        RuntimeOptions.RuntimeLibraryOrder = new List<RuntimeLibrary>
+        {
+            RuntimeLibrary.Cpu,
+            RuntimeLibrary.CpuNoAvx,
+        };
+    }
+
+    private WhisperFactory CreateFactory()
+    {
+        try
+        {
+            return WhisperFactory.FromPath(_modelPath);
+        }
+        catch when (_useGpu && WhisperRuntimeInfo.VulkanAvailable)
+        {
+            // Vulkan 那套 dll 在但加载不起来（缺运行库、驱动太旧）：退回 CPU，不把识别带崩
+            ConfigureCpuOnly();
+            return WhisperFactory.FromPath(_modelPath);
+        }
     }
 
     public string Name => $"本地 Whisper ({ModelName})";
@@ -30,7 +83,7 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
         IProgress<AsrProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        _factory ??= WhisperFactory.FromPath(_modelPath);
+        _factory ??= CreateFactory();
 
         var builder = _factory.CreateBuilder()
             .WithThreads(_threads)

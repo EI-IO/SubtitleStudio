@@ -73,7 +73,16 @@ function New-Zip([string]$sourceDir, [string]$zipPath) {
 }
 
 if (Test-Path $dist) {
-    Remove-Item -Recurse -Force $dist
+    # AI 工具的沙箱（Codex/DSH）会在工作区文件上留下拒绝型 ACE，偶尔有个文件删不掉
+    # （Access denied / The handle is invalid）。删不动就把整个目录改名让路，
+    # 改名只需要父目录权限，新产物照常生成，旧目录留给用户或人工清理。
+    try {
+        Remove-Item -Recurse -Force $dist -ErrorAction Stop
+    } catch {
+        $aside = "$dist-old-$(Get-Date -Format 'HHmmss')"
+        Write-Warning "旧发布目录删不掉（$($_.Exception.Message)），改名让路：$aside"
+        Move-Item -LiteralPath $dist -Destination $aside -Force
+    }
 }
 
 $selfContained = ($Mode -eq 'full')
@@ -95,9 +104,14 @@ if (Test-Path $ffmpegBin) {
     $toolsDst = Join-Path $dist 'tools\ffmpeg\bin'
     New-Item -ItemType Directory -Force -Path $toolsDst | Out-Null
     Copy-Item (Join-Path $ffmpegBin '*') $toolsDst -Force
+    # ffplay 是 ffmpeg 自带的播放器，程序用不到，但它有 200 多 MB，别塞进包里
+    Get-ChildItem $toolsDst -File -Filter 'ffplay*' -ErrorAction SilentlyContinue | Remove-Item -Force
 } else {
     Write-Warning "没找到 tools\ffmpeg\bin，发布目录里不带 ffmpeg，运行前需要自己放进去。"
 }
+
+# GPU 版 whisper 原生库不再随包分发（体积考虑）：第一次勾选「GPU 加速」时由应用按需下载，
+# 多个镜像自动降级。想离线预置的话，把原生库放进用户目录 %LOCALAPPDATA%\SubtitleStudio\whisper\vulkan。
 
 $modelsSrc = Join-Path $root 'models'
 if (-not $NoModel -and (Test-Path $modelsSrc)) {
@@ -135,6 +149,18 @@ foreach ($junk in @('createdump.exe', 'Microsoft.DiaSymReader.Native.amd64.dll',
     Get-ChildItem $dist -Recurse -File -Filter $junk -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
 }
+
+# AI 工具（Codex/DSH）的 elevated 沙箱会把 Low Mandatory Level 完整性标签打进
+# 工作区内的所有文件。带 Low 标签的安装包双击时，Windows 拒绝其写 Temp
+# （「无法创建目录 is-xxx.tmp 错误 5」）；管理员运行绕过 ACL 所以能装。
+# 这里把发布产物里的可执行文件统一抬到 Medium 标签，保证双击可安装。
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+Get-ChildItem $dist -Recurse -File -Include *.exe | ForEach-Object {
+    # 沙箱留下的拒绝型 ACE 偶尔让 icacls 拿不到写 DAC 的权限；失败就跳过，不影响打包
+    & icacls $_.FullName /setintegritylevel Medium /q 2>&1 | Out-Null
+}
+$ErrorActionPreference = $prevEap
 
 $size = (Get-ChildItem $dist -Recurse -File | Measure-Object -Property Length -Sum).Sum
 Write-Host ("`nOK -> {0}  ({1:0.0} MB, {2} 个文件)" -f $dist, ($size / 1MB), (Get-ChildItem $dist -Recurse -File).Count)

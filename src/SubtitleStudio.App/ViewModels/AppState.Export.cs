@@ -1,6 +1,7 @@
 ﻿using SubtitleStudio.App.Services;
 using SubtitleStudio.Core.Export;
 using SubtitleStudio.Core.Media;
+using SubtitleStudio.Core.Models;
 using SubtitleStudio.Core.Subtitles;
 
 namespace SubtitleStudio.App.ViewModels;
@@ -33,27 +34,36 @@ public sealed partial class AppState
             return;
 
         var quality = Quality.Value;
+        // 自定义档用自己的倍率，其它档用档位自带的（EffectiveScale 已经统一好了）
+        var customScale = EffectiveScale;
         var multi = Tracks.Count > 1;
         var fps = Media?.Fps ?? 30;
-        var duration = Math.Max(0.5, Duration);
+
+        // 带音频导出：素材有音轨、且用户勾了才混；音频起点跟着区间走
+        var audioSource = ExportWithAudio && Media is { HasAudio: true } media ? media.Path : null;
+
+        // 只导选中区间时，片段时长就是区间长度；导出的字幕时间也一起平移到 0 起点
+        var (windowStart, windowEnd) = ExportWindow();
+        var duration = Math.Max(0.1, windowEnd - windowStart);
         var written = new List<string>();
 
         try
         {
             IsExporting = true;
             ExportProgress = 0;
+            SaveExportSettings();
 
             for (var i = 0; i < targets.Count; i++)
             {
                 var track = targets[i];
-                var cues = track.Cues.Select(c => c.Model).ToList();
+                var cues = ClipCues(track.Cues.Select(c => c.Model).ToList(), windowStart, windowEnd);
                 if (cues.Count == 0)
                     continue;
 
                 // 每段视频的尺寸只跟这条轨道的字幕有关：宽度贴最长一行，高度贴行数
-                var layout = OverlayLayout.Measure(cues, Style, quality);
+                var layout = OverlayLayout.Measure(cues, Style, quality, customScale);
                 var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
-                           "-overlay" + OverlayVideoExporter.ExtensionOf(format);
+                           ClipSuffix() + "-overlay" + OverlayVideoExporter.ExtensionOf(format);
                 var output = Path.Combine(dir, name);
 
                 ExportText = multi
@@ -79,7 +89,14 @@ public sealed partial class AppState
                     output, format, layout.Width, layout.Height, fps, duration, cues, Style)
                 {
                     RenderScale = layout.Scale,
-                    CenterVertically = true
+                    CenterVertically = true,
+                    Crf = ExportCrf,
+                    Bitrate = ExportBitrate,
+                    Preset = SelectedPreset?.Value,
+                    AudioSource = audioSource,
+                    AudioStart = windowStart,
+                    // 每条轨道的 Ordinal 从 1 开始，音频输入里的相对序号从 0 开始
+                    AudioOrdinal = Math.Max(0, track.Number - 1)
                 };
 
                 await OverlayVideoExporter.ExportAsync(request, progress);
@@ -88,9 +105,11 @@ public sealed partial class AppState
 
             ExportProgress = 1;
             ExportText = Loc.T("Export.Done");
-            Status = written.Count == 1
-                ? Loc.T("Export.SavedOne", Path.Combine(dir, written[0]))
-                : Loc.T("Export.SavedMany", written.Count, string.Join(", ", written));
+            Status = written.Count == 0
+                ? Loc.T("Export.NoRangeCues")
+                : written.Count == 1
+                    ? Loc.T("Export.SavedOne", Path.Combine(dir, written[0]))
+                    : Loc.T("Export.SavedMany", written.Count, string.Join(", ", written));
         }
         catch (Exception ex)
         {
@@ -121,11 +140,14 @@ public sealed partial class AppState
         var multi = Tracks.Count > 1;
         var written = new List<string>();
 
+        // 字幕文件也认「区间导出」：裁到窗口内并把时间轴挪到 0，和导出的视频片段对得上
+        var (windowStart, windowEnd) = ExportWindow();
+
         try
         {
             foreach (var track in targets)
             {
-                var cues = track.Cues.Select(c => c.Model).ToList();
+                var cues = ClipCues(track.Cues.Select(c => c.Model).ToList(), windowStart, windowEnd);
                 if (cues.Count == 0)
                     continue;
 
@@ -136,7 +158,7 @@ public sealed partial class AppState
                     _ => SubtitleWriters.WriteSrt(cues)
                 };
 
-                var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) + $".{ext}";
+                var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) + ClipSuffix() + $".{ext}";
                 var path = Path.Combine(dir, name);
                 SubtitleWriters.Save(content, path);
                 written.Add(Path.GetFileName(path));
@@ -199,6 +221,57 @@ public sealed partial class AppState
             Status = Loc.T("Export.AudioFailed", track.LabelShort, ex.Message);
             ReportError(Loc.T("Export.AudioFailed", track.LabelShort, ex.Message));
         }
+    }
+
+    /// <summary>导出用的时间窗口（秒）。没开区间导出就整段素材，开了就夹到素材范围内。</summary>
+    private (double Start, double End) ExportWindow()
+    {
+        var total = Math.Max(0.5, Duration);
+        if (!ExportRangeOnly)
+            return (0, total);
+
+        var start = Math.Clamp(Math.Min(ExportRangeStart, ExportRangeEnd), 0, Math.Max(0, total - 0.1));
+        var end = Math.Clamp(Math.Max(ExportRangeStart, ExportRangeEnd), start + 0.1, total);
+        return (start, end);
+    }
+
+    /// <summary>把字幕裁到窗口内，并把时间轴挪到 0：片段第 0 秒就是窗口起点。</summary>
+    private static List<SubtitleCue> ClipCues(IReadOnlyList<SubtitleCue> cues, double start, double end)
+    {
+        var list = new List<SubtitleCue>();
+        foreach (var cue in cues)
+        {
+            if (cue.End <= start || cue.Start >= end)
+                continue;
+
+            var from = Math.Max(cue.Start, start) - start;
+            var to = Math.Min(cue.End, end) - start;
+            if (to - from < 0.05)
+                continue;
+
+            var copy = cue.Clone();
+            copy.Start = from;
+            copy.End = to;
+            list.Add(copy);
+        }
+
+        return list;
+    }
+
+    /// <summary>文件名里的区间后缀（-clip-1m30s-2m10s）；没开区间导出时为空。</summary>
+    private string ClipSuffix()
+    {
+        if (!ExportRangeOnly)
+            return string.Empty;
+
+        var (start, end) = ExportWindow();
+        return $"-clip-{Clock(start)}-{Clock(end)}";
+    }
+
+    private static string Clock(double seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return $"{(int)ts.TotalMinutes}m{ts.Seconds:00}s";
     }
 
     /// <summary>导出文件名主干：媒体名（不含扩展名）。</summary>

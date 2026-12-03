@@ -10,7 +10,10 @@ public enum OverlayQuality
     Hd,
 
     /// <summary>超清：2 倍像素密度，放大会更干净。</summary>
-    Uhd
+    Uhd,
+
+    /// <summary>自定义：倍率由界面上的数值决定（0.25～4），见 OverlayLayout.Measure 的 customScale。</summary>
+    Custom
 }
 
 public static class OverlayQualityExtensions
@@ -27,6 +30,7 @@ public static class OverlayQualityExtensions
     {
         OverlayQuality.Sd => "标清",
         OverlayQuality.Uhd => "超清",
+        OverlayQuality.Custom => "自定义",
         _ => "高清"
     };
 }
@@ -38,7 +42,8 @@ public sealed record QualityOption(OverlayQuality Value, string Name)
     {
         new QualityOption(OverlayQuality.Sd, "标清"),
         new QualityOption(OverlayQuality.Hd, "高清"),
-        new QualityOption(OverlayQuality.Uhd, "超清")
+        new QualityOption(OverlayQuality.Uhd, "超清"),
+        new QualityOption(OverlayQuality.Custom, "自定义")
     };
 
     public override string ToString() => Name;

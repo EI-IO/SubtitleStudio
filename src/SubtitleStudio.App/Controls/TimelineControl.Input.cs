@@ -425,13 +425,8 @@ public sealed partial class TimelineControl
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            // 以光标下的时间点为锚缩放
-            var anchorTime = XToTime(pos.X);
-            var factor = e.Delta.Y > 0 ? 1.2 : 1 / 1.2;
-            var newPps = Math.Clamp(Pps * factor, MinPps, MaxPps);
-
-            state.PixelsPerSecond = newPps;
-            state.ScrollSeconds = Math.Max(0, anchorTime - pos.X / newPps);
+            // 以红线（播放头）为锚缩放：缩放前后播放头在屏幕上的横坐标不变
+            state.ZoomBy(e.Delta.Y > 0 ? 1.2 : 1 / 1.2);
         }
         else
         {

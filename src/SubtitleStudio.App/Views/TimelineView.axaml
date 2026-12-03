@@ -31,7 +31,7 @@
 
       <!-- 识别进度：圆环 + 百分比 + 停止 -->
       <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="7" Margin="0,0,10,0"
-                  VerticalAlignment="Center" IsVisible="{Binding State.IsBusy}">
+                  VerticalAlignment="Center" IsVisible="{Binding State.IsWorking}">
         <controls:RingProgress Width="20" Height="20" VerticalAlignment="Center"
                                Value="{Binding State.Progress}" />
         <TextBlock Text="{Binding State.BusyText}" FontSize="11" Foreground="#8FA0B8"
@@ -40,6 +40,7 @@
                    Foreground="#9FB4CD" VerticalAlignment="Center" Width="34" />
         <Button Content="■" Click="OnCancelRecognition" Padding="6,1" FontSize="10"
                 VerticalAlignment="Center" Foreground="#E06A6A"
+                IsVisible="{Binding State.IsBusy}"
                 ToolTip.Tip="{DynamicResource L.Tip.StopRecognition}" />
       </StackPanel>
 

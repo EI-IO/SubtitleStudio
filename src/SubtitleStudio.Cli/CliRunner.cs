@@ -24,8 +24,10 @@ internal static class CliRunner
                   --model <path>        whisper ggml 模型（默认自动在 models/ 中查找）
                   --format <list>       导出字幕格式，逗号分隔：srt,ass,vtt（默认 srt,ass,vtt）
                   --lang <code>         语言，默认自动检测
+                  --threads <n>         whisper 线程数（默认 CPU 核数的一半，夹在 2～12）
+                  --gpu <0|1>           是否尝试 GPU 后端（默认 1，缺 dll 时自动退回 CPU）
                   --maxchars <n>        每行最大字数（默认 18）
-                  --overlay <fmt>       额外导出透明字幕视频：webm | mov | mp4（用第一条音轨的字幕）
+                  --overlay <fmt>       额外导出透明字幕视频：mkv | mov | mp4（用第一条音轨的字幕）
                   --width/--height      画布尺寸（默认 1920x1080）
                   --fps <n>             帧率（默认 30）
                   --waveform            顺便生成每条音轨的波形（调试用）
@@ -196,7 +198,7 @@ internal static class CliRunner
 
                 Console.WriteLine($"[2/4] 识别中（{Path.GetFileName(modelPath)}）...");
                 AsrResult result;
-                using (var provider = new WhisperLocalProvider(modelPath))
+                using (var provider = new WhisperLocalProvider(modelPath, ParseThreads(args2), ParseGpu(args2)))
                 {
                     result = await provider.TranscribeAsync(tempWav, new AsrOptions(args2.Get("lang")),
                         new Progress<AsrProgress>(p =>
@@ -254,9 +256,10 @@ internal static class CliRunner
         {
             var format = overlay.ToLowerInvariant() switch
             {
+                "mkv" => OverlayFormat.MatroskaVp9Alpha,
                 "mov" => OverlayFormat.MovProRes4444,
                 "mp4" => OverlayFormat.Mp4H264,
-                _ => OverlayFormat.WebmVp9Alpha
+                _ => OverlayFormat.MatroskaVp9Alpha
             };
             var width = int.TryParse(args2.Get("width"), out var w) ? w : 1920;
             var height = int.TryParse(args2.Get("height"), out var h) ? h : 1080;
@@ -316,7 +319,7 @@ internal static class CliRunner
         }
 
         var result = default(AsrResult);
-        using (var provider = new WhisperLocalProvider(modelPath))
+        using (var provider = new WhisperLocalProvider(modelPath, ParseThreads(args), ParseGpu(args)))
         {
             result = await provider.TranscribeAsync(wav, new AsrOptions(args.Get("lang")),
                 new Progress<AsrProgress>(p =>
@@ -348,4 +351,12 @@ internal static class CliRunner
         Console.Out.WriteLine($"DONE {segments.Count}");
         return 0;
     }
+
+    /// <summary>--threads：没写或解析不了就返回 null，交给 provider 自己按核数决定。</summary>
+    private static int? ParseThreads(Args args)
+        => int.TryParse(args.Get("threads"), out var threads) && threads > 0 ? threads : null;
+
+    /// <summary>--gpu：默认开；显式给 0 才强制走 CPU。</summary>
+    private static bool ParseGpu(Args args)
+        => !string.Equals(args.Get("gpu"), "0", StringComparison.Ordinal);
 }

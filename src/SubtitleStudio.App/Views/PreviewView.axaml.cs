@@ -6,7 +6,7 @@ using SubtitleStudio.Core.Export;
 
 namespace SubtitleStudio.App.Views;
 
-/// <summary>预览面板视图：主按钮走默认 WebM 透明导出，下拉菜单按标签分发其余格式。</summary>
+/// <summary>预览面板视图：主按钮走默认 MKV 透明导出，下拉菜单按标签分发其余格式。</summary>
 public partial class PreviewView : UserControl
 {
     public PreviewView()
@@ -19,9 +19,13 @@ public partial class PreviewView : UserControl
     private void OnExportDefault(object? sender, RoutedEventArgs e)
     {
         if (State is { } state)
-            UiActions.SafeRun(Loc.T("Error.Export"), () => state.ExportOverlayAsync(OverlayFormat.WebmVp9Alpha), state);
+            UiActions.SafeRun(Loc.T("Error.Export"), () => state.ExportOverlayAsync(OverlayFormat.MatroskaVp9Alpha), state);
     }
 
+    private void OnUseSelectedRange(object? sender, RoutedEventArgs e)
+    {
+        State?.UseSelectedCueRange();
+    }
     private void OnExportOverlay(object? sender, RoutedEventArgs e)
     {
         if (State is not { } state || sender is not MenuItem { Tag: string tag })
@@ -29,9 +33,10 @@ public partial class PreviewView : UserControl
 
         var format = tag switch
         {
+            "mkv" => OverlayFormat.MatroskaVp9Alpha,
             "mov" => OverlayFormat.MovProRes4444,
             "mp4" => OverlayFormat.Mp4H264,
-            _ => OverlayFormat.WebmVp9Alpha
+            _ => OverlayFormat.MatroskaVp9Alpha
         };
 
         UiActions.SafeRun(Loc.T("Error.Export"), () => state.ExportOverlayAsync(format), state);

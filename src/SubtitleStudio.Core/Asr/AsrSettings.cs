@@ -77,6 +77,28 @@ public sealed class AsrSettings
     /// <summary>识别前先 VAD 切掉静音，只把有声片段送去识别（默认开）。</summary>
     public bool Vad { get; set; } = true;
 
+    /// <summary>是否优先尝试 Vulkan 版 whisper（NVIDIA / AMD / Intel 通用）；缺原生库时自动退回 CPU。</summary>
+    public bool UseGpu { get; set; } = true;
+
+    // —— 导出（透明字幕视频）的选项：上次怎么导的，下次还这么导 ——
+    /// <summary>清晰度档位：0 标清 / 1 高清 / 2 超清 / 3 自定义倍率。</summary>
+    public int ExportQualityLevel { get; set; } = 1;
+
+    /// <summary>自定义档的字号倍率（0.25～4）。</summary>
+    public double ExportCustomScale { get; set; } = 1.5;
+
+    /// <summary>编码 CRF；null 表示用该格式的默认值。</summary>
+    public int? ExportCrf { get; set; }
+
+    /// <summary>目标码率/码率上限，例如 8M；空表示按 CRF 走。</summary>
+    public string ExportBitrate { get; set; } = string.Empty;
+
+    /// <summary>x264 预设（ultrafast…veryslow）；空表示 medium。</summary>
+    public string ExportPreset { get; set; } = string.Empty;
+
+    /// <summary>导出视频时把原音轨一起混进去（默认关）。</summary>
+    public bool ExportWithAudio { get; set; }
+
     // —— 自定义 OpenAI 兼容提供商 ——
     /// <summary>用户自己加的提供商，顺序即列表/菜单里的顺序。</summary>
     public List<CustomProvider> CustomProviders { get; set; } = new();
@@ -123,6 +145,14 @@ public sealed class AsrSettings
         TeleAiBaseUrl = TeleAiBaseUrl,
         Denoise = Denoise,
         Vad = Vad,
+
+        UseGpu = UseGpu,
+        ExportQualityLevel = ExportQualityLevel,
+        ExportCustomScale = ExportCustomScale,
+        ExportCrf = ExportCrf,
+        ExportBitrate = ExportBitrate,
+        ExportPreset = ExportPreset,
+        ExportWithAudio = ExportWithAudio,
         // 列表要深拷贝：设置窗口改的是副本，写盘前不碰正在用的配置
         CustomProviders = CustomProviders.Select(p => p.Clone()).ToList(),
         CustomProviderId = CustomProviderId,

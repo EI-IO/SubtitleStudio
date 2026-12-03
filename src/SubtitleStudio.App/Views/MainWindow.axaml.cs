@@ -25,6 +25,12 @@ public partial class MainWindow : Window
     /// <summary>重建下拉时屏蔽 SelectionChanged，避免自我触发。</summary>
     private bool _languageSyncing;
 
+    /// <summary>托盘图标（第一次缩托盘时才建出来），有素材且正在忙时关窗就缩到这里。</summary>
+    private TrayIcon? _tray;
+
+    /// <summary>托盘菜单里的「关闭」是真的退出，不再被「缩托盘」拦一次。</summary>
+    private bool _exitFromTray;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -35,6 +41,7 @@ public partial class MainWindow : Window
 
         // 语言一变就刷新下拉项（XAML 文案由 Loc 的 DynamicResource 自己更新）
         Loc.Changed += BuildLanguageBox;
+        Loc.Changed += RefreshTrayText;
         BuildLanguageBox();
 
         // 校对快捷键走隧道阶段：面板里的按钮/列表不会先吃掉空格和方向键
@@ -74,6 +81,7 @@ public partial class MainWindow : Window
     protected override async void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+
         if (!_placementRestored)
             FitToScreen();
 
@@ -166,6 +174,15 @@ public partial class MainWindow : Window
     /// <summary>关窗时把位置写进设置（最大化时记还原前的位置），下次启动原样恢复；停靠布局也一并存盘。</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // 有素材并且正在忙（载入/识别/导出/解码）时不退出，缩到托盘继续跑，
+        // 免得用户手滑关窗把跑了一半的识别白扔。托盘菜单里的「关闭」才真退出。
+        if (!_exitFromTray && State is { Media: not null, IsBusy: true })
+        {
+            e.Cancel = true;
+            MinimizeToTray();
+            return;
+        }
+
         if (State is { } state)
         {
             var maximized = WindowState == WindowState.Maximized;
@@ -173,9 +190,120 @@ public partial class MainWindow : Window
             var size = maximized ? _lastNormalSize ?? new Size(Width, Height) : new Size(Width, Height);
             state.SaveWindowPlacement(pos.X, pos.Y, size.Width, size.Height, maximized);
             Docking.DockLayoutStore.Save(state.Layout);
+
+            // 真退出时立刻收摊：停识别、停播放、删掉预抽的音轨缓存，
+            // 不留后台任务，也不在素材旁边留临时 wav。
+            state.CancelRecognition();
+            state.StopPlayback();
+            state.CleanupTemporaryAudio();
         }
 
         base.OnClosing(e);
+    }
+
+    /// <summary>缩到托盘：任务继续在后台跑，托盘右键可回到窗口或退出。</summary>
+    private void MinimizeToTray()
+    {
+        var tray = EnsureTray();
+        tray.IsVisible = true;
+        Hide();
+    }
+
+    /// <summary>从托盘回到窗口；托盘图标同时收起，避免两个入口抢焦点。</summary>
+    private void RestoreFromTray()
+    {
+        Show();
+
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
+        Activate();
+
+        if (_tray is { } tray)
+            tray.IsVisible = false;
+    }
+
+    /// <summary>托盘菜单「关闭」：这次是真的退出。</summary>
+    private void ExitFromTray()
+    {
+        _exitFromTray = true;
+
+        if (_tray is { } tray)
+            tray.IsVisible = false;
+
+        Close();
+    }
+
+    /// <summary>建托盘图标（只建一次）；图标沿用窗口的那张 png，取不到也不影响使用。</summary>
+    private TrayIcon EnsureTray()
+    {
+        if (_tray is { } existing)
+            return existing;
+
+        var tray = new TrayIcon
+        {
+            ToolTipText = Loc.T("Tray.Tooltip"),
+            IsVisible = false,
+        };
+
+        try
+        {
+            tray.Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(
+                new Uri("avares://SubtitleStudio/Assets/icon.png")));
+        }
+        catch
+        {
+            // 没拿到图标也能用，只是托盘里显示默认图标
+        }
+
+        // 左键单击托盘图标直接回到窗口
+        tray.Clicked += (_, _) => RestoreFromTray();
+
+        _tray = tray;
+        TrayIcon.SetIcons(Application.Current!, new TrayIcons { tray });
+        RefreshTrayText();
+        return tray;
+    }
+
+    /// <summary>重建托盘菜单文案；语言切换后调用，菜单项和提示语都跟着换。</summary>
+    private void RefreshTrayText()
+    {
+        if (_tray is not { } tray)
+            return;
+
+        tray.ToolTipText = Loc.T("Tray.Tooltip");
+
+        var menu = new NativeMenu();
+        menu.Add(TrayItem("Tray.OpenFile", OnTrayOpenFile));
+        menu.Add(TrayItem("Tray.StartRecognition", OnTrayStartRecognition));
+        menu.Add(new NativeMenuItemSeparator());
+        menu.Add(TrayItem("Tray.Close", ExitFromTray));
+        tray.Menu = menu;
+    }
+
+    private static NativeMenuItem TrayItem(string key, Action action)
+    {
+        var item = new NativeMenuItem(Loc.T(key));
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    /// <summary>托盘「打开文件」：先回到窗口，再走和工具栏一样的选文件流程。</summary>
+    private void OnTrayOpenFile()
+    {
+        RestoreFromTray();
+
+        if (State is { } state)
+            UiActions.SafeRun(Loc.T("Error.OpenFile"), state.OpenFileAsync, state);
+    }
+
+    /// <summary>托盘「开始识别」：回到窗口并启动识别（已在忙时由 AppState 自己忽略）。</summary>
+    private void OnTrayStartRecognition()
+    {
+        RestoreFromTray();
+
+        if (State is { } state)
+            UiActions.SafeRun(Loc.T("Error.Recognition"), state.RunRecognitionAsync, state);
     }
 
     /// <summary>底栏「重置布局」：四个面板回到默认排布。</summary>
