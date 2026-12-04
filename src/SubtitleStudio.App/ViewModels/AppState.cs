@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Reflection;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Dock.Model.Core;
@@ -31,8 +32,22 @@ public sealed partial class AppState : ObservableObject
     }
 
     /// <summary>窗口右上角淡淡的版本号，取自程序集版本（跟 src\Directory.Build.props 的 Version 走）。</summary>
-    public string VersionText { get; } =
-        "v" + (typeof(AppState).Assembly.GetName().Version?.ToString(3) ?? "0.0.0");
+    public string VersionText { get; } = "v" + BuildVersion();
+
+    /// <summary>版本号优先用程序集信息版本（带 -dev 这类后缀时也能显示），去掉 +commit 的部分。</summary>
+    private static string BuildVersion()
+    {
+        var info = typeof(AppState).Assembly
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        if (!string.IsNullOrWhiteSpace(info))
+        {
+            var plus = info.IndexOf('+');
+            return plus > 0 ? info[..plus] : info;
+        }
+
+        return typeof(AppState).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    }
 
     private Dock.Model.Controls.IRootDock _layout;
 

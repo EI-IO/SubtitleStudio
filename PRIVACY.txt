@@ -1,5 +1,5 @@
 Subtitle Studio 隐私政策
-版本 1.1.4    适用平台：Windows 10 / 11（x64）
+版本 1.1.5dev    适用平台：Windows 10 / 11（x64）
 
 一、总则
 Subtitle Studio（以下简称“本软件”）是一款在你自己电脑上运行的字幕制作工具。
