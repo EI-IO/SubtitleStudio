@@ -87,7 +87,7 @@ public sealed partial class TimelineControl : Control
             or nameof(AppState.PixelsPerSecond) or nameof(AppState.Waveform) or nameof(AppState.Cues)
             or nameof(AppState.SelectedCue) or nameof(AppState.Media) or nameof(AppState.Style)
             or nameof(AppState.SelectedTrack) or nameof(AppState.Tracks)
-            or nameof(AppState.MediaTitle))
+            or nameof(AppState.MediaTitle) or nameof(AppState.Regions))
         {
             InvalidateVisual();
         }

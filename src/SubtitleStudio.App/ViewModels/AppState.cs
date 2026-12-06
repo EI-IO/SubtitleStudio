@@ -534,10 +534,8 @@ public sealed partial class AppState : ObservableObject
     /// <summary>只导出选中字幕所在的时间区间：改一分钟的片段不用重渲全片。</summary>
     [ObservableProperty] private bool _exportRangeOnly;
 
-    /// <summary>导出区间（秒，相对素材开头）。</summary>
-    [ObservableProperty] private double _exportRangeStart;
-
-    [ObservableProperty] private double _exportRangeEnd;
+    /// <summary>导出区域（时间轴上用蓝框圈出的片段）；勾选区间导出时按顺序拼接。</summary>
+    public ObservableCollection<RegionItem> Regions { get; } = new();
 
     /// <summary>当前素材有音轨才能勾「带音频导出」。</summary>
     public bool CanExportAudio => Media?.HasAudio == true;
@@ -612,26 +610,32 @@ public sealed partial class AppState : ObservableObject
 
     partial void OnCustomScaleChanged(double value) => OnPropertyChanged(nameof(ExportLayoutHint));
 
-    /// <summary>打开区间导出时，区间还是空的就先对到当前选中的字幕上。</summary>
-    partial void OnExportRangeOnlyChanged(bool value)
+    /// <summary>在时间轴的指定时间处新建一个默认 5 秒的导出区域。</summary>
+    public RegionItem AddRegion(double at)
     {
-        if (value && ExportRangeEnd <= ExportRangeStart)
-            UseSelectedCueRange();
+        var total = Math.Max(0.5, Duration);
+        var start = Math.Clamp(at, 0, Math.Max(0, total - 0.2));
+        var end = Math.Min(total, start + 5);
+        var region = new RegionItem { Start = start, End = end };
+        Regions.Add(region);
+        OnPropertyChanged(nameof(Regions));
+        return region;
     }
 
-    /// <summary>「取选中」：把区间端点对到当前选中的字幕上；没选中就整段素材。</summary>
-    public void UseSelectedCueRange()
+    public void RemoveRegion(RegionItem region)
     {
-        if (SelectedCue is { } cue)
-        {
-            ExportRangeStart = cue.Start;
-            ExportRangeEnd = cue.End;
-        }
-        else
-        {
-            ExportRangeStart = 0;
-            ExportRangeEnd = Math.Max(0.5, Duration);
-        }
+        if (Regions.Remove(region))
+            OnPropertyChanged(nameof(Regions));
+    }
+
+    /// <summary>清空所有区域（换素材时用）。</summary>
+    public void ClearRegions()
+    {
+        if (Regions.Count == 0)
+            return;
+
+        Regions.Clear();
+        OnPropertyChanged(nameof(Regions));
     }
 
     /// <summary>把设置里存的导出选项搬回界面属性（启动时一次）。</summary>
@@ -643,7 +647,6 @@ public sealed partial class AppState : ObservableObject
         ExportBitrate = Settings.ExportBitrate ?? string.Empty;
         SelectedPreset = PresetOptions.FirstOrDefault(p => p.Value == Settings.ExportPreset) ?? PresetOptions[3];
         ExportWithAudio = Settings.ExportWithAudio;
-        ExportRangeEnd = Math.Max(0.5, Duration);
     }
 
     /// <summary>导出开始时把当前选项写回设置（一次导出只落一次盘）。</summary>
@@ -680,20 +683,16 @@ public sealed partial class AppState : ObservableObject
     public Func<Task<bool>>? RequestFfmpegAsync { get; set; }
 
     /// <summary>
-    /// 预览画布跟着视频真实分辨率走（硬编码 1280×720 的话，预览里的字号和位置跟导出对不上）。
-    /// 最长边压到 1920 以内，4K 素材不至于让预览渲染又慢又吃内存；没加载媒体时用 1280×720。
+    /// 预览画布跟导出画布一致：宽度贴最长一行、高度贴行数，画在里面的字号就是导出后的真实像素，
+    /// 不再按视频分辨率缩一遍（那样 1080p 素材在面板里看着永远比实际小）。
     /// </summary>
     public int PreviewWidth => PreviewSize().Width;
     public int PreviewHeight => PreviewSize().Height;
 
     private (int Width, int Height) PreviewSize()
     {
-        if (Media is not { Width: > 0, Height: > 0 } media)
-            return (1280, 720);
-
-        var scale = Math.Min(1.0, 1920.0 / Math.Max(media.Width, media.Height));
-        return (Math.Max(2, (int)Math.Round(media.Width * scale)),
-                Math.Max(2, (int)Math.Round(media.Height * scale)));
+        var layout = OverlayLayout.Measure(CueModels(), Style, Quality.Value, EffectiveScale);
+        return (Math.Max(2, layout.Width), Math.Max(2, layout.Height));
     }
 
     public double Duration => Media?.DurationSeconds ?? 0;
@@ -706,16 +705,8 @@ public sealed partial class AppState : ObservableObject
         OnPropertyChanged(nameof(MediaTitle));
         OnPropertyChanged(nameof(CanExportAudio));
 
-        // 换素材后区间端点回到新素材全长。启动时 Duration 还是 0，
-        // ApplyExportSettings 只能先给 0.5s，不同步的话一勾「区间导出」就只剩半秒。
-        ResetExportRange();
-    }
-
-    /// <summary>区间导出端点回到「整段素材」。</summary>
-    private void ResetExportRange()
-    {
-        ExportRangeStart = 0;
-        ExportRangeEnd = Math.Max(0.5, Duration);
+        // 换素材后旧的区域时间点对不上新素材，直接清掉。
+        ClearRegions();
     }
 
     partial void OnSelectedTrackChanged(TrackItem? value)

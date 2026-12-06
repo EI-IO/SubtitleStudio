@@ -42,9 +42,8 @@ public sealed partial class AppState
         // 带音频导出：素材有音轨、且用户勾了才混；音频起点跟着区间走
         var audioSource = ExportWithAudio && Media is { HasAudio: true } media ? media.Path : null;
 
-        // 只导选中区间时，片段时长就是区间长度；导出的字幕时间也一起平移到 0 起点
-        var (windowStart, windowEnd) = ExportWindow();
-        var duration = Math.Max(0.1, windowEnd - windowStart);
+        // 只导区域时：每个区域单独出一个片段，时长就是区域长度，字幕时间平移到 0 起点
+        var windows = ExportWindows();
         var written = new List<string>();
 
         try
@@ -53,9 +52,15 @@ public sealed partial class AppState
             ExportProgress = 0;
             SaveExportSettings();
 
-            for (var i = 0; i < targets.Count; i++)
+            var jobs = new List<(TrackItem Track, double Start, double End)>();
+            foreach (var target in targets)
+                foreach (var window in windows)
+                    jobs.Add((target, window.Start, window.End));
+
+            for (var i = 0; i < jobs.Count; i++)
             {
-                var track = targets[i];
+                var (track, windowStart, windowEnd) = jobs[i];
+                var duration = Math.Max(0.1, windowEnd - windowStart);
                 var cues = ClipCues(track.Cues.Select(c => c.Model).ToList(), windowStart, windowEnd);
                 if (cues.Count == 0)
                     continue;
@@ -63,7 +68,7 @@ public sealed partial class AppState
                 // 每段视频的尺寸只跟这条轨道的字幕有关：宽度贴最长一行，高度贴行数
                 var layout = OverlayLayout.Measure(cues, Style, quality, customScale);
                 var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
-                           ClipSuffix() + "-overlay" + OverlayVideoExporter.ExtensionOf(format);
+                           ClipSuffix(windowStart, windowEnd) + "-overlay" + OverlayVideoExporter.ExtensionOf(format);
                 var output = Path.Combine(dir, name);
 
                 ExportText = multi
@@ -75,7 +80,7 @@ public sealed partial class AppState
                     // 导出可能在收尾阶段遇到窗口关闭，界面属性更新不能把程序带崩
                     try
                     {
-                        ExportProgress = (index + p.Fraction) / targets.Count;
+                        ExportProgress = (index + p.Fraction) / jobs.Count;
                         if (!string.IsNullOrEmpty(p.Message))
                             ExportText = multi ? $"{track.LabelShort}: {p.Message}" : p.Message;
                     }
@@ -140,14 +145,17 @@ public sealed partial class AppState
         var multi = Tracks.Count > 1;
         var written = new List<string>();
 
-        // 字幕文件也认「区间导出」：裁到窗口内并把时间轴挪到 0，和导出的视频片段对得上
-        var (windowStart, windowEnd) = ExportWindow();
+        // 字幕文件也认「区间导出」：多个区域按时间顺序首尾拼接成一条时间轴
+        var windows = ExportWindows();
+        var merged = ExportRangeOnly && Regions.Count > 0;
 
         try
         {
             foreach (var track in targets)
             {
-                var cues = ClipCues(track.Cues.Select(c => c.Model).ToList(), windowStart, windowEnd);
+                var cues = merged
+                    ? MergeRegions(track.Cues.Select(c => c.Model).ToList(), windows)
+                    : ClipCues(track.Cues.Select(c => c.Model).ToList(), windows[0].Start, windows[0].End);
                 if (cues.Count == 0)
                     continue;
 
@@ -158,7 +166,8 @@ public sealed partial class AppState
                     _ => SubtitleWriters.WriteSrt(cues)
                 };
 
-                var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) + ClipSuffix() + $".{ext}";
+                var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
+                           (merged ? "-clip-merged" : string.Empty) + $".{ext}";
                 var path = Path.Combine(dir, name);
                 SubtitleWriters.Save(content, path);
                 written.Add(Path.GetFileName(path));
@@ -223,16 +232,49 @@ public sealed partial class AppState
         }
     }
 
-    /// <summary>导出用的时间窗口（秒）。没开区间导出就整段素材，开了就夹到素材范围内。</summary>
-    private (double Start, double End) ExportWindow()
+    /// <summary>导出用的时间窗口列表（秒）。没开区域导出就整段素材；开了就按时间顺序返回各区域。</summary>
+    private List<(double Start, double End)> ExportWindows()
     {
         var total = Math.Max(0.5, Duration);
-        if (!ExportRangeOnly)
-            return (0, total);
+        var whole = new List<(double Start, double End)> { (0, total) };
+        if (!ExportRangeOnly || Regions.Count == 0)
+            return whole;
 
-        var start = Math.Clamp(Math.Min(ExportRangeStart, ExportRangeEnd), 0, Math.Max(0, total - 0.1));
-        var end = Math.Clamp(Math.Max(ExportRangeStart, ExportRangeEnd), start + 0.1, total);
-        return (start, end);
+        var windows = new List<(double Start, double End)>();
+        foreach (var region in Regions.OrderBy(r => r.Start))
+        {
+            var start = Math.Clamp(Math.Min(region.Start, region.End), 0, Math.Max(0, total - 0.1));
+            var end = Math.Clamp(Math.Max(region.Start, region.End), start + 0.1, total);
+            if (end - start > 0.05)
+                windows.Add((start, end));
+        }
+
+        return windows.Count == 0 ? whole : windows;
+    }
+
+    /// <summary>多个区域依次拼接：每段区域从上一段的结尾接着排，导出一条完整字幕文件。</summary>
+    private static List<SubtitleCue> MergeRegions(IReadOnlyList<SubtitleCue> cues,
+        IReadOnlyList<(double Start, double End)> windows)
+    {
+        var result = new List<SubtitleCue>();
+        var offset = 0d;
+        foreach (var (start, end) in windows)
+        {
+            var part = ClipCues(cues, start, end);
+            if (part.Count == 0)
+                continue;
+
+            foreach (var cue in part)
+            {
+                cue.Start += offset;
+                cue.End += offset;
+            }
+
+            result.AddRange(part);
+            offset += end - start;
+        }
+
+        return result;
     }
 
     /// <summary>把字幕裁到窗口内，并把时间轴挪到 0：片段第 0 秒就是窗口起点。</summary>
@@ -259,12 +301,11 @@ public sealed partial class AppState
     }
 
     /// <summary>文件名里的区间后缀（-clip-1m30s-2m10s）；没开区间导出时为空。</summary>
-    private string ClipSuffix()
+    private string ClipSuffix(double start, double end)
     {
         if (!ExportRangeOnly)
             return string.Empty;
 
-        var (start, end) = ExportWindow();
         return $"-clip-{Clock(start)}-{Clock(end)}";
     }
 

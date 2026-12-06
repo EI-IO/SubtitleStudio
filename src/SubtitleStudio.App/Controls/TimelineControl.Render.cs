@@ -23,6 +23,11 @@ public sealed partial class TimelineControl
     private static readonly IBrush ChipBackground = new SolidColorBrush(Color.Parse("#CC16161A"));
     private static readonly IBrush AccentBrush = new SolidColorBrush(Color.Parse("#4C8DFF"));
     private static readonly IBrush DangerBrush = new SolidColorBrush(Color.Parse("#E05A5A"));
+
+    /// <summary>导出区域：浅蓝半透明填充 + 两条深蓝竖线。</summary>
+    private static readonly IBrush RegionFill = new SolidColorBrush(Color.Parse("#334C8DFF"));
+    private static readonly IPen RegionEdgePen = new Pen(new SolidColorBrush(Color.Parse("#1B3F8F")), 2);
+    private static readonly IBrush RegionLabelBrush = new SolidColorBrush(Color.Parse("#D5E3FF"));
     private static readonly IPen GridPen = new Pen(new SolidColorBrush(Color.Parse("#32323A")), 1);
     private static readonly IPen RowPen = new Pen(new SolidColorBrush(Color.Parse("#2B2B33")), 1);
     private static readonly IPen PlayheadPen = new Pen(new SolidColorBrush(Color.Parse("#FF5A5A")), 1.5);
@@ -68,6 +73,7 @@ public sealed partial class TimelineControl
             DrawTrackRow(context, state, track, top, w, ReferenceEquals(track, state.SelectedTrack));
         }
 
+        DrawRegions(context, state, h);
         DrawPlayhead(context, state, h);
         DrawDragHint(context);
     }
@@ -316,6 +322,44 @@ public sealed partial class TimelineControl
             var y0 = mid - hi * amp;
             var y1 = mid - lo * amp;
             context.DrawLine(pen, new Point(px, y0), new Point(px, Math.Max(y1, y0 + 1)));
+        }
+    }
+
+    /// <summary>画导出区域：整列铺满所有音轨，字幕块仍然透得出来。</summary>
+    private void DrawRegions(DrawingContext context, AppState state, double h)
+    {
+        if (state.Regions.Count == 0 || state.Tracks.Count == 0)
+            return;
+
+        var laneWidth = Math.Max(0, Bounds.Width - GutterWidth);
+        var top = RulerHeight + 4;
+        var bottom = Math.Min(h, RowTop(state.Tracks.Count) - RowGap);
+        if (bottom <= top)
+            return;
+
+        for (var i = 0; i < state.Regions.Count; i++)
+        {
+            var region = state.Regions[i];
+            var x0 = TimeToX(Math.Min(region.Start, region.End));
+            var x1 = TimeToX(Math.Max(region.Start, region.End));
+            if (x1 < 0 || x0 > laneWidth)
+                continue;
+
+            var left = Math.Max(0, x0);
+            var right = Math.Min(laneWidth, x1);
+            if (right - left > 0.5)
+                context.FillRectangle(RegionFill, new Rect(left, top, right - left, bottom - top));
+
+            if (x0 >= 0 && x0 <= laneWidth)
+                context.DrawLine(RegionEdgePen, new Point(x0, top), new Point(x0, bottom));
+
+            if (x1 >= 0 && x1 <= laneWidth)
+                context.DrawLine(RegionEdgePen, new Point(x1, top), new Point(x1, bottom));
+
+            var label = new FormattedText($"{Services.Loc.T("Timeline.RegionLabel")} {i + 1}",
+                CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 10, RegionLabelBrush);
+            if (right - left > label.Width + 10)
+                context.DrawText(label, new Point(left + 5, top + 2));
         }
     }
 

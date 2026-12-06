@@ -195,10 +195,7 @@ public sealed partial class TimelineControl
     /// <summary>时间轴右键菜单：有字幕就删，没有就按点击位置新建。</summary>
     private void ShowCueMenu(AppState state, Point pos)
     {
-        // 只认字幕条：波形和右侧按钮区右键不该冒出新字幕
-        if (!InCueStrip(pos.Y))
-            return;
-
+        // 波形区右键也能用：「新建区域」不依赖字幕条
         var row = RowFromY(pos.Y);
         if (row < 0 || row >= state.Tracks.Count)
             return;
@@ -230,19 +227,36 @@ public sealed partial class TimelineControl
 
         menu.Items.Add(new Separator());
 
-        if (HitTestCue(state, pos.X, out _, out _) is { } cue)
+        if (InCueStrip(pos.Y) && HitTestCue(state, pos.X, out _, out _) is { } cue)
         {
             state.SelectedCue = cue;
             var delete = new MenuItem { Header = Loc.T("Timeline.DeleteCue") };
             delete.Click += (_, _) => state.RemoveCue(cue);
             menu.Items.Add(delete);
         }
-        else
+        else if (InCueStrip(pos.Y))
         {
             var time = XToTime(pos.X);
             var add = new MenuItem { Header = Loc.T("Timeline.AddCue") };
             add.Click += (_, _) => state.AddCueAt(time);
             menu.Items.Add(add);
+        }
+
+        // 导出区域：右键新建，右键落在区域上可以删掉它
+        menu.Items.Add(new Separator());
+        var regionTime = XToTime(pos.X);
+        var addRegion = new MenuItem { Header = Loc.T("Timeline.AddRegion") };
+        addRegion.Click += (_, _) => state.AddRegion(regionTime);
+        menu.Items.Add(addRegion);
+
+        if (RegionAt(state, pos.X) is { } region)
+        {
+            var deleteRegion = new MenuItem
+            {
+                Header = Loc.T("Timeline.DeleteRegion"),
+            };
+            deleteRegion.Click += (_, _) => state.RemoveRegion(region);
+            menu.Items.Add(deleteRegion);
         }
 
         _cueMenu = menu;
@@ -253,6 +267,19 @@ public sealed partial class TimelineControl
         };
         menu.Open(this);
         InvalidateVisual();
+    }
+
+    /// <summary>某个屏幕横坐标落在哪个导出区域里（右键菜单用来删除区域）。</summary>
+    private RegionItem? RegionAt(AppState state, double x)
+    {
+        var time = XToTime(x);
+        foreach (var region in state.Regions)
+        {
+            if (time >= Math.Min(region.Start, region.End) && time <= Math.Max(region.Start, region.End))
+                return region;
+        }
+
+        return null;
     }
 
     /// <summary>字幕块中间显示「移动」光标，左右边缘显示「拉伸」光标。</summary>

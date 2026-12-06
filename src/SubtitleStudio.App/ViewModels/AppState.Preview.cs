@@ -13,8 +13,10 @@ public sealed partial class AppState
 
     private SubtitleLayerRenderer? _renderer;
 
-    /// <summary>渲染器的画布尺寸；换了分辨率不同的视频要重建渲染器。</summary>
+    /// <summary>渲染器的画布尺寸与缩放；字幕样式或清晰度改了要重建渲染器。</summary>
     private (int W, int H) _rendererSize;
+
+    private double _rendererScale;
 
     public void Initialize()
     {
@@ -71,19 +73,25 @@ public sealed partial class AppState
 
     private void RenderPreview()
     {
-        // 画布跟着视频分辨率走：尺寸变了就重建渲染器（Initialize 里那只建一次，换视频后对不上）
-        var size = (PreviewWidth, PreviewHeight);
-        if (_renderer is null || _rendererSize != size)
+        // 画布跟导出画布一致：宽度贴最长一行、高度贴行数，所以预览里的字号就是导出后的真实像素
+        var cues = CueModels();
+        var visible = cues.Where(c => c.Start <= CurrentTime && c.End > CurrentTime).ToList();
+        var layout = OverlayLayout.Measure(visible.Count > 0 ? visible : cues, Style, Quality.Value, EffectiveScale);
+        var size = (layout.Width, layout.Height);
+        if (_renderer is null || _rendererSize != size || Math.Abs(_rendererScale - layout.Scale) > 0.0001)
         {
-            _renderer = new SubtitleLayerRenderer(size.Item1, size.Item2);
+            _renderer = new SubtitleLayerRenderer(layout.Width, layout.Height, layout.Scale, true);
             _rendererSize = size;
+            _rendererScale = layout.Scale;
         }
 
         try
         {
-            var png = _renderer.RenderToPng(CueModels(), Style, CurrentTime);
+            var png = _renderer.RenderToPng(cues, Style, CurrentTime);
             using var stream = new MemoryStream(png);
             PreviewImage = new Bitmap(stream);
+            OnPropertyChanged(nameof(PreviewWidth));
+            OnPropertyChanged(nameof(PreviewHeight));
         }
         catch
         {

@@ -22,10 +22,6 @@ public partial class PreviewView : UserControl
             UiActions.SafeRun(Loc.T("Error.Export"), () => state.ExportOverlayAsync(OverlayFormat.MatroskaVp9Alpha), state);
     }
 
-    private void OnUseSelectedRange(object? sender, RoutedEventArgs e)
-    {
-        State?.UseSelectedCueRange();
-    }
     private void OnExportOverlay(object? sender, RoutedEventArgs e)
     {
         if (State is not { } state || sender is not MenuItem { Tag: string tag })

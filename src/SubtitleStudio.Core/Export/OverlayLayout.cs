@@ -10,7 +10,7 @@ public sealed record OverlayLayout(int Width, int Height, double Scale, int Line
     public const int HardMaxChars = 20;
 
     /// <summary>四周留白（相对字号的比例）。</summary>
-    private const double PadXRatio = 0.45;
+    public const double PadXRatio = 0.45;
     private const double PadYRatio = 0.30;
     private const double LineHeightRatio = 1.32;
 

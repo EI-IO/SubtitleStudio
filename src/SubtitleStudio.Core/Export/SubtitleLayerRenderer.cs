@@ -158,7 +158,8 @@ public sealed class SubtitleLayerRenderer : IDisposable
 
         var shadow = (float)Math.Max(0, style.Shadow * scale);
         var marginBottom = (float)(style.MarginBottom * scale);
-        var maxWidth = _width * 0.92f;
+        // 和 Measure 用同一套留白：宽度正好是一行文字的可用区域，否则长行会被再折一次、画布高度不够
+        var maxWidth = _width - (float)(fontPx * OverlayLayout.PadXRatio * 2);
 
         foreach (var cue in cues)
         {
