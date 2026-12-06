@@ -196,6 +196,7 @@ public partial class MainWindow : Window
             state.CancelRecognition();
             state.StopPlayback();
             state.CleanupTemporaryAudio();
+            state.DisposePreview();
         }
 
         base.OnClosing(e);

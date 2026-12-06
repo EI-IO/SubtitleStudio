@@ -337,9 +337,11 @@ public sealed partial class TimelineControl
         if (bottom <= top)
             return;
 
-        for (var i = 0; i < state.Regions.Count; i++)
+        // 编号按开始时间排，和导出顺序（ExportWindows 也按 Start 排）保持一致
+        var ordered = state.Regions.OrderBy(r => Math.Min(r.Start, r.End)).ToList();
+        for (var i = 0; i < ordered.Count; i++)
         {
-            var region = state.Regions[i];
+            var region = ordered[i];
             var x0 = TimeToX(Math.Min(region.Start, region.End));
             var x1 = TimeToX(Math.Max(region.Start, region.End));
             if (x1 < 0 || x0 > laneWidth)

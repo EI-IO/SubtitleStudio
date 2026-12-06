@@ -160,25 +160,45 @@ public sealed partial class AppState
 
         try
         {
+            string Render(IReadOnlyList<SubtitleCue> list) => ext switch
+            {
+                "ass" => SubtitleWriters.WriteAss(list, Style),
+                "vtt" => SubtitleWriters.WriteVtt(list),
+                _ => SubtitleWriters.WriteSrt(list)
+            };
+
             foreach (var track in targets)
             {
+                var trackCues = track.Cues.Select(c => c.Model).ToList();
+
+                // 区域导出：每个区域再出一份和视频同目录同文件名的字幕，单独配片段也不会错位
+                if (merged)
+                {
+                    var trackDir = Path.Combine(dir, track.Number.ToString());
+                    Directory.CreateDirectory(trackDir);
+                    foreach (var (start, end) in windows)
+                    {
+                        var part = ClipCues(trackCues, start, end);
+                        if (part.Count == 0)
+                            continue;
+
+                        var partName = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
+                                       ClipSuffix(start, end) + $".{ext}";
+                        SubtitleWriters.Save(Render(part), Path.Combine(trackDir, partName));
+                        written.Add($"{track.Number}/{partName}");
+                    }
+                }
+
                 var cues = merged
-                    ? MergeRegions(track.Cues.Select(c => c.Model).ToList(), windows)
-                    : ClipCues(track.Cues.Select(c => c.Model).ToList(), windows[0].Start, windows[0].End);
+                    ? MergeRegions(trackCues, windows)
+                    : ClipCues(trackCues, windows[0].Start, windows[0].End);
                 if (cues.Count == 0)
                     continue;
-
-                var content = ext switch
-                {
-                    "ass" => SubtitleWriters.WriteAss(cues, Style),
-                    "vtt" => SubtitleWriters.WriteVtt(cues),
-                    _ => SubtitleWriters.WriteSrt(cues)
-                };
 
                 var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
                            (merged ? "-clip-merged" : string.Empty) + $".{ext}";
                 var path = Path.Combine(dir, name);
-                SubtitleWriters.Save(content, path);
+                SubtitleWriters.Save(Render(cues), path);
                 written.Add(Path.GetFileName(path));
             }
 

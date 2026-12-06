@@ -45,6 +45,16 @@ public sealed partial class AppState
         RenderPreview();
     }
 
+    /// <summary>关窗前放掉预览渲染器和节流定时器（原生资源不归 GC 管）。</summary>
+    public void DisposePreview()
+    {
+        _previewTimer?.Stop();
+        _previewTimer = null;
+
+        _renderer?.Dispose();
+        _renderer = null;
+    }
+
     partial void OnCurrentTimeChanged(double value)
     {
         // 时间轴顶部的「播放头 x.xx s」读数跟着当前时间走；以前只重排预览，
@@ -80,6 +90,8 @@ public sealed partial class AppState
         var size = (layout.Width, layout.Height);
         if (_renderer is null || _rendererSize != size || Math.Abs(_rendererScale - layout.Scale) > 0.0001)
         {
+            // SKBitmap/SKCanvas/SKPaint 都是原生资源，换画布时先把旧的放掉，否则边播边涨内存
+            _renderer?.Dispose();
             _renderer = new SubtitleLayerRenderer(layout.Width, layout.Height, layout.Scale, true);
             _rendererSize = size;
             _rendererScale = layout.Scale;

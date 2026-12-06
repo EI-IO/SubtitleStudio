@@ -8,6 +8,16 @@
   #define AppVersion "1.1.5-dev"
 #endif
 
+; Inno 的 VersionInfoVersion 只接受纯数字（x.y.z[.w]）；1.1.5-dev 这种带后缀的
+; 版本号要先把后缀剪掉，否则编译直接报 "Value of [Setup] section directive
+; VersionInfoVersion is invalid"。AppVersion 本身仍然带后缀，文件名和界面照常显示。
+#define AppVersionDashPos Pos("-", AppVersion)
+#if AppVersionDashPos > 0
+  #define AppVersionNumeric Copy(AppVersion, 1, AppVersionDashPos - 1)
+#else
+  #define AppVersionNumeric AppVersion
+#endif
+
 #ifndef SourceDir
   #define SourceDir "dist\SubtitleStudio"
 #endif
@@ -33,7 +43,7 @@ AppComments=Extract audio from video, create editable subtitles, and export alph
 #else
 AppComments=Extract audio from video, create editable subtitles, and export alpha overlay videos or subtitle files
 #endif
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersionNumeric}
 VersionInfoProductName={#AppName}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} Setup
