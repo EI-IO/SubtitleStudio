@@ -16,7 +16,9 @@ public sealed partial class TimelineControl
         Pan,
         MoveCue,
         ResizeStart,
-        ResizeEnd
+        ResizeEnd,
+        ResizeRegionStart,
+        ResizeRegionEnd
     }
 
     private DragMode _mode = DragMode.None;
@@ -25,6 +27,12 @@ public sealed partial class TimelineControl
     private CueItem? _dragCue;
     private double _cueStart0;
     private double _cueEnd0;
+    private RegionItem? _dragRegion;
+    private double _regionStart0;
+    private double _regionEnd0;
+
+    /// <summary>抓区域边界时，鼠标离竖线多近算抓住。</summary>
+    private const double RegionEdgeGrab = 5;
 
     private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
     private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
@@ -114,6 +122,9 @@ public sealed partial class TimelineControl
         }
 
         if (InCueStrip(pos.Y) && TryBeginCueDrag(state, pos, e))
+            return;
+
+        if (TryBeginRegionDrag(state, pos, e))
             return;
 
         BeginSeek(state, pos, e);
@@ -269,6 +280,51 @@ public sealed partial class TimelineControl
         InvalidateVisual();
     }
 
+    /// <summary>抓在某个导出区域的左右边界上（竖线附近 5px）。</summary>
+    private bool RegionEdgeAt(AppState state, Point pos, out RegionItem? region, out bool left)
+    {
+        region = null;
+        left = false;
+        if (state.Regions.Count == 0 || RowFromY(pos.Y) < 0)
+            return false;
+
+        foreach (var candidate in state.Regions)
+        {
+            var x0 = TimeToX(Math.Min(candidate.Start, candidate.End));
+            var x1 = TimeToX(Math.Max(candidate.Start, candidate.End));
+            if (Math.Abs(pos.X - x0) <= RegionEdgeGrab)
+            {
+                region = candidate;
+                left = true;
+                return true;
+            }
+
+            if (Math.Abs(pos.X - x1) <= RegionEdgeGrab)
+            {
+                region = candidate;
+                left = false;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryBeginRegionDrag(AppState state, Point pos, PointerPressedEventArgs e)
+    {
+        if (!RegionEdgeAt(state, pos, out var region, out var left) || region is null)
+            return false;
+
+        _mode = left ? DragMode.ResizeRegionStart : DragMode.ResizeRegionEnd;
+        _dragRegion = region;
+        _regionStart0 = Math.Min(region.Start, region.End);
+        _regionEnd0 = Math.Max(region.Start, region.End);
+        _dragOrigin = pos;
+        e.Pointer.Capture(this);
+        e.Handled = true;
+        return true;
+    }
+
     /// <summary>某个屏幕横坐标落在哪个导出区域里（右键菜单用来删除区域）。</summary>
     private RegionItem? RegionAt(AppState state, double x)
     {
@@ -285,6 +341,13 @@ public sealed partial class TimelineControl
     /// <summary>字幕块中间显示「移动」光标，左右边缘显示「拉伸」光标。</summary>
     private void UpdateCueCursor(AppState state, Point pos)
     {
+        // 区域边界跨整列、更显眼，优先给拉伸光标
+        if (RegionEdgeAt(state, pos, out _, out _))
+        {
+            Cursor = EdgeCursor;
+            return;
+        }
+
         var row = RowFromY(pos.Y);
         if (row < 0 || row >= state.Tracks.Count
             || !ReferenceEquals(state.Tracks[row], state.SelectedTrack)
@@ -354,6 +417,18 @@ public sealed partial class TimelineControl
                 _dragCue.SetBounds(_cueStart0, Math.Clamp(XToTime(pos.X), _cueStart0 + 0.2, _cueMaxEnd));
                 state.SchedulePreview();
                 break;
+
+            case DragMode.ResizeRegionStart when _dragRegion is not null:
+                _dragRegion.Start = Math.Clamp(XToTime(pos.X), 0, Math.Max(0, _regionEnd0 - 0.1));
+                _dragRegion.End = Math.Max(_regionEnd0, 0.1);
+                state.NotifyRegionsChanged();
+                break;
+
+            case DragMode.ResizeRegionEnd when _dragRegion is not null:
+                _dragRegion.Start = Math.Max(0, _regionStart0);
+                _dragRegion.End = Math.Clamp(XToTime(pos.X), _dragRegion.Start + 0.1, Math.Max(_dragRegion.Start + 0.1, state.Duration));
+                state.NotifyRegionsChanged();
+                break;
         }
 
         InvalidateVisual();
@@ -366,6 +441,7 @@ public sealed partial class TimelineControl
         _mode = DragMode.None;
         _moveUndoPushed = false;
         _dragCue = null;
+        _dragRegion = null;
         e.Pointer.Capture(null);
 
         // 松手后刻度尺下的时间提示要立刻消失，否则会一直浮在那里

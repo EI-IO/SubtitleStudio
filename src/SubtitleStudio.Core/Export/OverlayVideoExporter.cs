@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using SubtitleStudio.Core.Media;
 using SubtitleStudio.Core.Models;
 

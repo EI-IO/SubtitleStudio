@@ -628,6 +628,9 @@ public sealed partial class AppState : ObservableObject
             OnPropertyChanged(nameof(Regions));
     }
 
+    /// <summary>拖动区域边界后让时间轴重画。</summary>
+    public void NotifyRegionsChanged() => OnPropertyChanged(nameof(Regions));
+
     /// <summary>清空所有区域（换素材时用）。</summary>
     public void ClearRegions()
     {

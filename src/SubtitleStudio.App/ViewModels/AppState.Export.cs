@@ -42,8 +42,10 @@ public sealed partial class AppState
         // 带音频导出：素材有音轨、且用户勾了才混；音频起点跟着区间走
         var audioSource = ExportWithAudio && Media is { HasAudio: true } media ? media.Path : null;
 
-        // 只导区域时：每个区域单独出一个片段，时长就是区域长度，字幕时间平移到 0 起点
+        // 只导区域时：多个区域的字幕按顺序拼成一条时间轴，画面和音频也按这条时间轴出
         var windows = ExportWindows();
+        var mergedVideo = windows.Count > 1;
+        var mergedDuration = windows.Sum(w => Math.Max(0, w.End - w.Start));
         var written = new List<string>();
 
         try
@@ -52,23 +54,34 @@ public sealed partial class AppState
             ExportProgress = 0;
             SaveExportSettings();
 
+            // 多区域时每条轨道只出一段（时间轴已经拼好），单区域还是按窗口各出一段
             var jobs = new List<(TrackItem Track, double Start, double End)>();
             foreach (var target in targets)
+            {
+                if (mergedVideo)
+                {
+                    jobs.Add((target, 0, mergedDuration));
+                    continue;
+                }
+
                 foreach (var window in windows)
                     jobs.Add((target, window.Start, window.End));
+            }
 
             for (var i = 0; i < jobs.Count; i++)
             {
                 var (track, windowStart, windowEnd) = jobs[i];
-                var duration = Math.Max(0.1, windowEnd - windowStart);
-                var cues = ClipCues(track.Cues.Select(c => c.Model).ToList(), windowStart, windowEnd);
+                var duration = Math.Max(0.1, mergedVideo ? mergedDuration : windowEnd - windowStart);
+                var trackCues = track.Cues.Select(c => c.Model).ToList();
+                var cues = mergedVideo ? MergeRegions(trackCues, windows) : ClipCues(trackCues, windowStart, windowEnd);
                 if (cues.Count == 0)
                     continue;
 
-                // 每段视频的尺寸只跟这条轨道的字幕有关：宽度贴最长一行，高度贴行数
+                // 画面尺寸只跟这条轨道的字幕有关：宽度贴最长一行，高度贴行数
                 var layout = OverlayLayout.Measure(cues, Style, quality, customScale);
+                var formatExt = OverlayVideoExporter.ExtensionOf(format);
                 var name = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
-                           ClipSuffix(windowStart, windowEnd) + "-overlay" + OverlayVideoExporter.ExtensionOf(format);
+                           (mergedVideo ? "-clip-merged" : ClipSuffix(windowStart, windowEnd)) + "-overlay" + formatExt;
                 var output = Path.Combine(dir, name);
 
                 ExportText = multi
@@ -90,6 +103,11 @@ public sealed partial class AppState
                     }
                 });
 
+                // 多区域拼接：音频先按各区域裁出来再拼成一个 wav，画面按合并后的时间轴走
+                var spliced = mergedVideo && audioSource is not null
+                    ? await SpliceAudioAsync(audioSource, windows, track.Number - 1)
+                    : null;
+
                 var request = new OverlayExportRequest(
                     output, format, layout.Width, layout.Height, fps, duration, cues, Style)
                 {
@@ -98,13 +116,24 @@ public sealed partial class AppState
                     Crf = ExportCrf,
                     Bitrate = ExportBitrate,
                     Preset = SelectedPreset?.Value,
-                    AudioSource = audioSource,
-                    AudioStart = windowStart,
+                    AudioSource = spliced ?? audioSource,
+                    AudioStart = spliced is null ? windowStart : 0,
                     // 每条轨道的 Ordinal 从 1 开始，音频输入里的相对序号从 0 开始
-                    AudioOrdinal = Math.Max(0, track.Number - 1)
+                    AudioOrdinal = spliced is null ? Math.Max(0, track.Number - 1) : 0
                 };
 
-                await OverlayVideoExporter.ExportAsync(request, progress);
+                try
+                {
+                    await OverlayVideoExporter.ExportAsync(request, progress);
+                }
+                finally
+                {
+                    if (spliced is not null)
+                    {
+                        try { File.Delete(spliced); } catch { /* 临时音频删不掉不影响结果 */ }
+                    }
+                }
+
                 written.Add(Path.GetFileName(output));
             }
 
@@ -250,6 +279,15 @@ public sealed partial class AppState
         }
 
         return windows.Count == 0 ? whole : windows;
+    }
+
+    /// <summary>多区域导出时把音轨按区域裁出来拼成一个临时 wav，导出结束后删除。</summary>
+    private static async Task<string> SpliceAudioAsync(string source,
+        IReadOnlyList<(double Start, double End)> windows, int ordinal)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $".ss-audio-{Guid.NewGuid():N}.wav");
+        await AudioSplicer.SpliceAsync(source, windows, path, ordinal);
+        return path;
     }
 
     /// <summary>多个区域依次拼接：每段区域从上一段的结尾接着排，导出一条完整字幕文件。</summary>
