@@ -312,7 +312,7 @@
     "Tip.Crf": "Lower CRF = sharper and larger: VP9 0-63, H.264 0-51; empty uses the default",
     "Tip.Bitrate": "Used as a bitrate cap (for example 8M); empty means pure CRF quality",
     "Tip.Preset": "x264 speed/size preset; slower compresses smaller",
-    "Tip.RangeOnly": "Export only the blue regions on the timeline; multiple regions are joined in order, file name gets -clip",
+    "Tip.RangeOnly": "Export only the blue regions on the timeline; subtitles are joined in order, one video per region (grouped by track number)",
     "Tip.WithAudio": "Mux the original audio track into the exported subtitle video; unavailable when the media has no audio",
     "Tip.CustomScale": "Scale for the custom level: 0.25-4, 1 means original size",
     "Tip.CopyError": "Click to copy the complete error",
