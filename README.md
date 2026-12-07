@@ -146,7 +146,7 @@ Choose **Export** in the preview panel:
 | MP4 (H.264) | Standard video, but no transparency. |
 | SRT / ASS / VTT | Subtitle files for players and other editors. |
 
-- **Region export**: right-click a track on the timeline and choose **New region** to mark a blue region (dark blue edges, light blue fill); you can add several and drag either edge to adjust it. With **Range export** checked, every region becomes its own video, placed in a folder named after its track number (`1/`, `2/`, …). Subtitles come in two flavours: one file per region, sitting next to its clip with the same name (times relative to that region), plus one file joining all regions back to back (named `-clip-merged`, rebased to 0 s). Right-click inside a region to delete it.
+- **Region export**: right-click a track on the timeline and choose **New region** to mark a blue region (dark blue edges, light blue fill); you can add several and drag either edge to adjust it. With **Range export** checked, every region becomes its own video, placed in a folder named after its track number (`1/`, `2/`, …), while all regions are joined back to back into **one** subtitle file (named `-clip-merged`, rebased to 0 s). Right-click inside a region to delete it.
 - **Export with audio**: the source audio track is muxed into the subtitle video (AAC for MP4, Opus for MKV, PCM for MOV). Unavailable when the media has no audio.
 - **Encoder settings**: CRF and bitrate can be set by hand; `auto` keeps the defaults (CRF 30 for MKV, 20 for MP4).
 - Exporting overlay video produces one file per ticked track that has subtitles.

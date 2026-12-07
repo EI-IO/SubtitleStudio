@@ -170,25 +170,6 @@ public sealed partial class AppState
             foreach (var track in targets)
             {
                 var trackCues = track.Cues.Select(c => c.Model).ToList();
-
-                // 区域导出：每个区域再出一份和视频同目录同文件名的字幕，单独配片段也不会错位
-                if (merged)
-                {
-                    var trackDir = Path.Combine(dir, track.Number.ToString());
-                    Directory.CreateDirectory(trackDir);
-                    foreach (var (start, end) in windows)
-                    {
-                        var part = ClipCues(trackCues, start, end);
-                        if (part.Count == 0)
-                            continue;
-
-                        var partName = ExportStem() + (multi ? $"-t{track.Number}" : string.Empty) +
-                                       ClipSuffix(start, end) + $".{ext}";
-                        SubtitleWriters.Save(Render(part), Path.Combine(trackDir, partName));
-                        written.Add($"{track.Number}/{partName}");
-                    }
-                }
-
                 var cues = merged
                     ? MergeRegions(trackCues, windows)
                     : ClipCues(trackCues, windows[0].Start, windows[0].End);
