@@ -74,13 +74,22 @@ public partial class App : Application
                     return;
                 }
 
-                if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
-                    state.StartNewProject(choice.Name, choice.Id);
-                else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
-                    await state.OpenProjectAsync(choice.Id);
-
+                // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
                 window.Show();
                 window.Activate();
+
+                try
+                {
+                    if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
+                        state.StartNewProject(choice.Name, choice.Id);
+                    else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
+                        await state.OpenProjectAsync(choice.Id);
+                }
+                catch (Exception ex)
+                {
+                    // 工程读坏了也别让主窗口跟着消失：报错后窗口照常留着
+                    state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
+                }
             };
         }
 

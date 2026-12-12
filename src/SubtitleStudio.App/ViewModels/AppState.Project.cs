@@ -33,6 +33,7 @@ public sealed partial class AppState
     {
         Name = ProjectName,
         MediaPath = Media?.Path ?? string.Empty,
+        DurationSeconds = Media?.DurationSeconds ?? 0,
         Style = Style,
         Tracks = Tracks
             .Select(track => new ProjectTrack
@@ -72,7 +73,7 @@ public sealed partial class AppState
         ProjectId = id;
         ProjectName = name;
         IsProjectDirty = false;
-        Status = Loc.T("Project.Opened", ProjectName);
+        Status = Loc.T("Project.Created", ProjectName);
     }
 
     /// <summary>打开工程：读配置 → 载素材 → 按音轨序号回填字幕。</summary>
@@ -92,6 +93,7 @@ public sealed partial class AppState
         ReloadStylePanel();
 
         var hasMedia = false;
+        var mediaMissing = false;
         if (!string.IsNullOrWhiteSpace(document.MediaPath))
         {
             if (File.Exists(document.MediaPath))
@@ -106,27 +108,34 @@ public sealed partial class AppState
                 }
 
                 hasMedia = Tracks.Count > 0;
+                mediaMissing = !hasMedia;
             }
             else
             {
                 ReportError(Loc.T("Project.MediaMissing", document.MediaPath));
+                mediaMissing = true;
             }
 
-            // 素材没了也别把字幕丢掉：用无声音轨顶住，照样能改、能导出字幕
+            // 素材没了也别把字幕丢掉：用等长无声音轨顶住，照样能改、能导出字幕
             if (!hasMedia)
-                OpenAsSilent(document);
+                OpenAsSilent(document, mediaMissing: true);
+        }
+        else
+        {
+            // 还没选素材的工程：只把字幕轨道搭出来，不提示「素材缺失」
+            OpenAsSilent(document, mediaMissing: false);
         }
 
         ApplyProjectTracks(document);
         IsProjectDirty = false;
-        Status = hasMedia
-            ? Loc.T("Project.Opened", ProjectName)
-            : Loc.T("Project.OpenedSilent", ProjectName);
+        Status = mediaMissing
+            ? Loc.T("Project.OpenedSilent", ProjectName)
+            : Loc.T("Project.Opened", ProjectName);
         return true;
     }
 
     /// <summary>素材找不到时：按工程里的音轨号建轨，音频换成等长静音，字幕照旧回填。</summary>
-    private void OpenAsSilent(ProjectDocument document)
+    private void OpenAsSilent(ProjectDocument document, bool mediaMissing)
     {
         ResetPlayback();
         ResetTracks();
@@ -136,13 +145,16 @@ public sealed partial class AppState
             .Select(cue => cue.End)
             .DefaultIfEmpty(0)
             .Max();
-        var duration = Math.Max(30, cuesEnd + 5);
+        // 优先用工程里记的素材时长（原视频多长就补多长）；老工程没记过才按字幕推
+        var duration = document.DurationSeconds > 0
+            ? document.DurationSeconds
+            : Math.Max(30, cuesEnd + 5);
 
         var ordinals = document.Tracks.Select(track => track.Ordinal).Distinct().OrderBy(n => n).ToList();
         if (ordinals.Count == 0)
             ordinals.Add(1);
 
-        var info = new MediaInfo(document.MediaPath, duration, 0, 0, 0, false, 0)
+        var info = new MediaInfo(document.MediaPath, duration, 0, 0, 30, false, 0)
         {
             AudioStreams = ordinals
                 .Select(ordinal => new AudioStreamInfo(0, ordinal, "silent", 1, null, null))
@@ -161,10 +173,11 @@ public sealed partial class AppState
             try
             {
                 var wav = TempWorkspace.CreateFilePath(document.MediaPath, ".wav");
-                WriteSilence(wav, Math.Min(duration, 60));
+                WriteSilence(wav, duration);
                 track.AudioPath = wav;
                 track.AudioDenoised = false;
-                track.Status = Loc.T("Project.SilentAudio");
+                if (mediaMissing)
+                    track.Status = Loc.T("Project.SilentAudio");
             }
             catch
             {
@@ -173,12 +186,12 @@ public sealed partial class AppState
         }
     }
 
-    /// <summary>写一个 16kHz 单声道 16bit 的静音 wav（识别和播放都能当普通音轨用）。</summary>
+    /// <summary>写一个 8kHz 单声道 16bit 的静音 wav（和素材等长，识别和播放都能当普通音轨用）。</summary>
     private static void WriteSilence(string path, double seconds)
     {
-        const int rate = 16000;
-        var samples = (int)Math.Clamp(seconds * rate, rate, rate * 600);
-        var dataSize = samples * 2;
+        const int rate = 8000;
+        var samples = (long)Math.Clamp(seconds * rate, rate, (double)rate * 3600 * 4);
+        var dataSize = (int)(samples * 2);
 
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
         using var writer = new BinaryWriter(stream);

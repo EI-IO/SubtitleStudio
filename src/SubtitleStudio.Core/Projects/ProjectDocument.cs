@@ -21,6 +21,9 @@ public sealed class ProjectDocument
     /// <summary>素材的绝对路径；空字符串表示还没选素材。</summary>
     public string MediaPath { get; set; } = string.Empty;
 
+    /// <summary>素材时长（秒）；素材丢失时按这个长度补等长静音轨道。</summary>
+    public double DurationSeconds { get; set; }
+
     /// <summary>字幕样式。</summary>
     public CueStyle Style { get; set; } = CueStyle.Default;
 
