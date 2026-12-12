@@ -38,6 +38,8 @@ The project manager opens first at every start: it lists the projects saved on t
 
 A project remembers the media path, the subtitles of every audio track and the subtitle style; it lives as a `.ssproj` file under `%LOCALAPPDATA%\SubtitleStudio\projects`. On the very first run you pick the interface language before the project manager appears.
 
+- If the media file is gone the project still opens: you get a warning, the subtitles stay, and the tracks fall back to silent audio (relink the media before saving).
+
 - **New**: type a name and start right away; the project is saved immediately and every later save writes to the same file.
 - **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open.
 - Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly.

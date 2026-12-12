@@ -190,6 +190,11 @@ public partial class MainWindow : Window
         if (!_closeConfirmed && State is { IsProjectDirty: true } dirtyState)
         {
             e.Cancel = true;
+
+            // 从托盘退出时窗口是藏着的：先亮出来，确认框才不会挂在看不见的 owner 上
+            if (!IsVisible)
+                RestoreFromTray();
+
             PromptSaveAndClose(dirtyState);
             return;
         }
@@ -222,11 +227,15 @@ public partial class MainWindow : Window
             case SavePromptChoice.Save:
                 // 存盘失败（比如没权限）就别关了，让用户看到错误提示
                 if (!state.SaveProject())
+                {
+                    _exitFromTray = false;
                     return;
+                }
                 break;
             case SavePromptChoice.DontSave:
                 break;
             default:
+                _exitFromTray = false;
                 return;
         }
 

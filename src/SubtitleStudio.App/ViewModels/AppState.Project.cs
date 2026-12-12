@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using SubtitleStudio.App.Services;
+using SubtitleStudio.Core.Media;
 using SubtitleStudio.Core.Models;
 using SubtitleStudio.Core.Projects;
 
@@ -59,13 +60,19 @@ public sealed partial class AppState
         }
     }
 
-    /// <summary>新建空工程（项目管理器里点「新建」）。</summary>
-    public void StartNewProject(string name)
+    /// <summary>项目管理器里新建工程：文件已经存好（id 也拿到了），这里只接管状态。</summary>
+    public void StartNewProject(string name, string? id = null)
     {
-        var document = new ProjectDocument { Name = name };
-        ProjectId = ProjectStore.Save(null, document);
-        ProjectName = document.Name;
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            var document = new ProjectDocument { Name = name };
+            id = ProjectStore.Save(null, document);
+        }
+
+        ProjectId = id;
+        ProjectName = name;
         IsProjectDirty = false;
+        Status = Loc.T("Project.Opened", ProjectName);
     }
 
     /// <summary>打开工程：读配置 → 载素材 → 按音轨序号回填字幕。</summary>
@@ -82,7 +89,9 @@ public sealed partial class AppState
         ProjectName = document.Name;
         Style = document.Style ?? CueStyle.Default;
         InvalidateStyle();
+        ReloadStylePanel();
 
+        var hasMedia = false;
         if (!string.IsNullOrWhiteSpace(document.MediaPath))
         {
             if (File.Exists(document.MediaPath))
@@ -95,17 +104,98 @@ public sealed partial class AppState
                 {
                     ReportError(Loc.T("Project.MediaFailed", ex.Message));
                 }
+
+                hasMedia = Tracks.Count > 0;
             }
             else
             {
                 ReportError(Loc.T("Project.MediaMissing", document.MediaPath));
             }
+
+            // 素材没了也别把字幕丢掉：用无声音轨顶住，照样能改、能导出字幕
+            if (!hasMedia)
+                OpenAsSilent(document);
         }
 
         ApplyProjectTracks(document);
         IsProjectDirty = false;
-        Status = Loc.T("Project.Opened", ProjectName);
+        Status = hasMedia
+            ? Loc.T("Project.Opened", ProjectName)
+            : Loc.T("Project.OpenedSilent", ProjectName);
         return true;
+    }
+
+    /// <summary>素材找不到时：按工程里的音轨号建轨，音频换成等长静音，字幕照旧回填。</summary>
+    private void OpenAsSilent(ProjectDocument document)
+    {
+        ResetPlayback();
+        ResetTracks();
+
+        var cuesEnd = document.Tracks
+            .SelectMany(track => track.Cues)
+            .Select(cue => cue.End)
+            .DefaultIfEmpty(0)
+            .Max();
+        var duration = Math.Max(30, cuesEnd + 5);
+
+        var ordinals = document.Tracks.Select(track => track.Ordinal).Distinct().OrderBy(n => n).ToList();
+        if (ordinals.Count == 0)
+            ordinals.Add(1);
+
+        var info = new MediaInfo(document.MediaPath, duration, 0, 0, 0, false, 0)
+        {
+            AudioStreams = ordinals
+                .Select(ordinal => new AudioStreamInfo(0, ordinal, "silent", 1, null, null))
+                .ToList()
+        };
+
+        Media = info;
+        FitZoom();
+        SchedulePreview();
+        BuildTracks(info);
+        SelectedTrack = Tracks[0];
+        HasRecognized = false;
+
+        foreach (var track in Tracks)
+        {
+            try
+            {
+                var wav = TempWorkspace.CreateFilePath(document.MediaPath, ".wav");
+                WriteSilence(wav, Math.Min(duration, 60));
+                track.AudioPath = wav;
+                track.AudioDenoised = false;
+                track.Status = Loc.T("Project.SilentAudio");
+            }
+            catch
+            {
+                // 连临时目录都建不出来就只留空音轨，字幕照样在
+            }
+        }
+    }
+
+    /// <summary>写一个 16kHz 单声道 16bit 的静音 wav（识别和播放都能当普通音轨用）。</summary>
+    private static void WriteSilence(string path, double seconds)
+    {
+        const int rate = 16000;
+        var samples = (int)Math.Clamp(seconds * rate, rate, rate * 600);
+        var dataSize = samples * 2;
+
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataSize);
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(rate);
+        writer.Write(rate * 2);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(dataSize);
+        writer.Write(new byte[dataSize]);
     }
 
     /// <summary>把工程里的字幕放回对应音轨（按音轨序号对应）。</summary>

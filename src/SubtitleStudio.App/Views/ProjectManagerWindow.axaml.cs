@@ -29,9 +29,25 @@ public partial class ProjectManagerWindow : Window
         Reload();
     }
 
-    /// <summary>在 owner 上模态显示；返回 null 表示用户直接关掉了窗口。</summary>
-    public static async Task<ProjectManagerResult?> PickAsync(Window owner)
-        => await new ProjectManagerWindow().ShowDialog<ProjectManagerResult?>(owner);
+    /// <summary>启动时单独显示（不挂在还没露面的主窗口上）；返回 null 表示用户直接关掉了窗口。</summary>
+    public static async Task<ProjectManagerResult?> RunAsync()
+    {
+        var window = new ProjectManagerWindow();
+        var closed = new TaskCompletionSource<ProjectManagerResult?>();
+        window.Closed += (_, _) => closed.TrySetResult(window._result);
+        window.Show();
+        return await closed.Task;
+    }
+
+    /// <summary>用户选了什么；直接点关闭就是 null。</summary>
+    private ProjectManagerResult? _result;
+
+    /// <summary>记下选择再关窗。Close(object) 只对模态窗口有效，这里自己存结果。</summary>
+    private void Finish(ProjectManagerResult? result)
+    {
+        _result = result;
+        Close();
+    }
 
     private ProjectEntry? Selected => ProjectList.SelectedItem as ProjectEntry;
 
@@ -60,7 +76,7 @@ public partial class ProjectManagerWindow : Window
     private void OpenSelected()
     {
         if (Selected is { } entry)
-            Close(new ProjectManagerResult(ProjectManagerAction.Open, entry.Id, entry.Name));
+            Finish(new ProjectManagerResult(ProjectManagerAction.Open, entry.Id, entry.Name));
     }
 
     private async void OnNewClick(object? sender, RoutedEventArgs e)
@@ -71,7 +87,7 @@ public partial class ProjectManagerWindow : Window
 
         var document = new ProjectDocument { Name = name.Trim() };
         var id = ProjectStore.Save(null, document);
-        Close(new ProjectManagerResult(ProjectManagerAction.New, id, document.Name));
+        Finish(new ProjectManagerResult(ProjectManagerAction.New, id, document.Name));
     }
 
     private async void OnRenameClick(object? sender, RoutedEventArgs e)
@@ -106,5 +122,5 @@ public partial class ProjectManagerWindow : Window
         Reload();
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Close(null);
+    private void OnCloseClick(object? sender, RoutedEventArgs e) => Finish(null);
 }

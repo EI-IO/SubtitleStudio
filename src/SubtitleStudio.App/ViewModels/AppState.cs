@@ -458,6 +458,19 @@ public sealed partial class AppState : ObservableObject
         }
     }
 
+    /// <summary>打开工程后把样式面板按新的 Style 重填一遍，免得一碰面板就把工程样式覆盖掉。</summary>
+    public void ReloadStylePanel()
+    {
+        if (Layout is not { } layout)
+            return;
+
+        foreach (var dockable in Descendants(layout))
+        {
+            if (dockable is StyleViewModel style)
+                style.ReloadStyle();
+        }
+    }
+
     /// <summary>把停靠面板标题换成当前语言。</summary>
     public void ApplyPanelTitles()
     {

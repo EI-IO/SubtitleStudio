@@ -64,7 +64,9 @@ public partial class App : Application
                 if (window.StartupFile is not null)
                     return;
 
-                var choice = await ProjectManagerWindow.PickAsync(window);
+                // 选工程之前先把主窗口藏起来：不然开机第一眼看到的是个空界面
+                window.Hide();
+                var choice = await ProjectManagerWindow.RunAsync();
                 if (choice is null || choice.Action == ProjectManagerAction.None)
                 {
                     // 项目管理器直接被关掉 = 什么也不做，退出软件
@@ -73,9 +75,12 @@ public partial class App : Application
                 }
 
                 if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
-                    state.StartNewProject(choice.Name);
+                    state.StartNewProject(choice.Name, choice.Id);
                 else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
                     await state.OpenProjectAsync(choice.Id);
+
+                window.Show();
+                window.Activate();
             };
         }
 

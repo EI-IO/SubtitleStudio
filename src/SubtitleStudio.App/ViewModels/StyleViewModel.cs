@@ -37,7 +37,7 @@ public sealed partial class StyleViewModel : Tool
         }
 
         Fonts.Add(_importFontItem);
-        SyncFromStyle();
+        ReloadStyle();
     }
 
     public AppState State => _state;
@@ -57,7 +57,8 @@ public sealed partial class StyleViewModel : Tool
     [ObservableProperty] private double _marginBottom = 64;
     [ObservableProperty] private int _maxCharsPerLine = 18;
 
-    private void SyncFromStyle()
+    /// <summary>按当前 <see cref="AppState.Style"/> 重填面板（打开工程后调，_syncing 挡住回写）。</summary>
+    public void ReloadStyle()
     {
         _syncing = true;
 

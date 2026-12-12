@@ -365,6 +365,8 @@
     "Project.New": "New",
     "Project.Open": "Open",
     "Project.Opened": "Project \"{0}\" opened",
+    "Project.OpenedSilent": "The media file is missing; opened \"{0}\" with silent tracks. Subtitles are preserved.",
+    "Project.SilentAudio": "Silent track (media missing)",
     "Project.Rename": "Rename",
     "Project.Save.DontSave": "Don't save",
     "Project.Save.Message": "Project \"{0}\" has unsaved changes. Save before quitting?",
