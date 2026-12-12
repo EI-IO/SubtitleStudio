@@ -217,6 +217,13 @@ public sealed partial class AppState
             return;
         }
 
+        // Index < 0 是空壳音轨（素材音轨变少时补出来的），没有音轨流可映射
+        if (track.Info.Index < 0)
+        {
+            Status = Loc.T("Export.AudioNoStream");
+            return;
+        }
+
         var dir = await PickExportFolderAsync();
         if (dir is null)
             return;

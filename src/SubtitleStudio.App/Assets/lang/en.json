@@ -257,6 +257,8 @@
     "Status.Ready": "Drop a video/audio file here, or click “Open file”",
     "Status.RecognitionFailed": "Recognition failed: {0}",
     "Status.RecognitionNoTracks": "No track is selected for recognition (tick the box next to a track number)",
+    "Status.RecognitionNoAudio": "These tracks have no audio to transcribe",
+    "Project.Busy": "A task is still running — wait for it to stop before switching projects",
     "Status.RecognitionStopped": "Recognition stopped (finished tracks are kept)",
     "Status.ResetLayout": "Layout reset to default",
     "Status.ResumeDownloads": "Resuming {0} unfinished model download(s)…",

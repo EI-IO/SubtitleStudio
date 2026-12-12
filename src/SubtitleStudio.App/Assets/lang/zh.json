@@ -257,6 +257,8 @@
     "Status.Ready": "把视频/音频拖进来，或点击「打开文件」",
     "Status.RecognitionFailed": "识别失败：{0}",
     "Status.RecognitionNoTracks": "没有勾选要识别的音轨（勾选框在每条音轨的序号旁边）",
+    "Status.RecognitionNoAudio": "这些音轨都没有音频可识别",
+    "Project.Busy": "还有任务在跑，等它停下来再切工程",
     "Status.RecognitionStopped": "识别已停止（已完成的音轨保留）",
     "Status.ResetLayout": "布局已恢复默认",
     "Status.ResumeDownloads": "接着下载 {0} 个未完成的模型…",

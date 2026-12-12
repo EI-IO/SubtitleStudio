@@ -47,6 +47,14 @@ public sealed partial class AppState
             return;
         }
 
+        // 空壳音轨（Index < 0：素材没音轨或素材丢了）没有音频可抽，跳过；一条能跑的都不剩就直说
+        tracks = tracks.Where(t => t.Info.Index >= 0).ToList();
+        if (tracks.Count == 0)
+        {
+            Status = Loc.T("Status.RecognitionNoAudio");
+            return;
+        }
+
         var isLocal = Backend == AsrBackend.Local;
         var modelPath = isLocal ? LocalModelPath() : null;
 

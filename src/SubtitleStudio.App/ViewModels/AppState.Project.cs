@@ -91,6 +91,21 @@ public sealed partial class AppState
     /// <summary>打开工程：读配置 → 载素材 → 按音轨序号回填字幕。</summary>
     public async Task<bool> OpenProjectAsync(string id)
     {
+        // 识别/导出还在跑的时候切工程会拿旧音轨装新字幕（LoadMediaAsync 见 IsBusy 直接返回），
+        // 先请求停掉，等它真正落下来；再等不到就拒绝这次切换
+        if (IsBusy)
+        {
+            CancelRecognition();
+            for (var i = 0; i < 100 && IsBusy; i++)
+                await Task.Delay(100);
+        }
+
+        if (IsBusy)
+        {
+            Status = Loc.T("Project.Busy");
+            return false;
+        }
+
         var document = ProjectStore.Load(id);
         if (document is null)
         {
@@ -191,7 +206,7 @@ public sealed partial class AppState
             var duration = document.DurationSeconds > 0 ? document.DurationSeconds : CueSpan(source);
             Media = new MediaInfo(document.MediaPath, duration, 0, 0, 30, false, 0)
             {
-                AudioStreams = ordinals.Select(number => new AudioStreamInfo(0, number, "silent", 1, null, null)).ToList()
+                AudioStreams = ordinals.Select(number => new AudioStreamInfo(-1, number, "silent", 1, null, null)).ToList()
             };
             FitZoom();
             SchedulePreview();
@@ -202,7 +217,7 @@ public sealed partial class AppState
             // 空工程：没有素材就不摆时间轴，只把空壳音轨放进列表，字幕还能编辑
             Media = null;
             foreach (var number in ordinals)
-                Tracks.Add(new TrackItem(new AudioStreamInfo(0, number, "silent", 1, null, null)));
+                Tracks.Add(new TrackItem(new AudioStreamInfo(-1, number, "silent", 1, null, null)));
         }
 
         SelectedTrack = Tracks.Count > 0 ? Tracks[0] : null;
@@ -243,7 +258,8 @@ public sealed partial class AppState
             if (!present.Add(ordinal))
                 continue;
 
-            Tracks.Add(new TrackItem(new AudioStreamInfo(0, ordinal, "silent", 1, null, null))
+            // Index 用 -1 当哨兵：这种空壳轨没有对应的音轨流，识别和导出都必须拦下来
+            Tracks.Add(new TrackItem(new AudioStreamInfo(-1, ordinal, "silent", 1, null, null))
             {
                 Status = Loc.T("Project.NoAudioTrack")
             });

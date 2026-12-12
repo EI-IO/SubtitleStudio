@@ -493,6 +493,8 @@ public partial class MainWindow : Window
         if (Elevation.RelaunchElevated(args))
         {
             state.Status = Loc.T("Status.Elevated");
+            // 新的 OnClosing 一律取消关闭并回管理器，提权重启必须显式放行，否则会留一个原实例
+            AllowCloseNow();
             Close();
         }
         else

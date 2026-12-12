@@ -184,10 +184,13 @@ public sealed partial class TimelineControl
         var canExportAudio = state.Media is { HasAudio: true };
         var buttonCount = canExportAudio ? 2 : 1;
         var stackTop = top + Math.Max(0, (rowHeight - (buttonSize * buttonCount + gap * (buttonCount - 1))) / 2);
-        var exportButton = new Rect(buttonX, stackTop, buttonSize, buttonSize);
+        // 没有音频可导时导出按钮不存在（空矩形），删除按钮独占居中位置
+        var exportButton = canExportAudio
+            ? new Rect(buttonX, stackTop, buttonSize, buttonSize)
+            : default;
         var deleteButton = canExportAudio
             ? new Rect(buttonX, stackTop + buttonSize + gap, buttonSize, buttonSize)
-            : exportButton;
+            : new Rect(buttonX, stackTop, buttonSize, buttonSize);
 
         if (ReferenceEquals(_hoverTrack, track))
         {

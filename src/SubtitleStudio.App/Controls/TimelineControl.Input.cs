@@ -146,15 +146,16 @@ public sealed partial class TimelineControl
             return true;
         }
 
-        if (rects.Export.Contains(pos))
-        {
-            _ = ExportAudioAsync(state, track);
-            return true;
-        }
-
+        // 删除先判：素材没有音轨时导出和删除共用同一个矩形，导出先命中会把删除吃掉
         if (rects.Delete.Contains(pos))
         {
             _ = DeleteTrackAsync(state, track);
+            return true;
+        }
+
+        if (rects.Export.Contains(pos))
+        {
+            _ = ExportAudioAsync(state, track);
             return true;
         }
 

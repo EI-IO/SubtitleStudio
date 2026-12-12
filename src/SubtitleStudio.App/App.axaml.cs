@@ -91,6 +91,11 @@ public partial class App : Application
                         return;
                     }
 
+                    // 先建 waiter 再亮窗口：载入期间用户点 X 会立刻发 ReturnToManager，
+                    // waiter 晚建的话这一次事件会被 ?. 吞掉，循环就永远等下去了
+                    var waiter = new TaskCompletionSource();
+                    returnWaiter = waiter;
+
                     // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
                     window.ResumeFromManager();
                     window.Show();
@@ -109,10 +114,8 @@ public partial class App : Application
                         state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
                     }
 
-                    // 等用户关掉这个工程（关闭时先问保存，确认后再发 ReturnToManager）
-                    var waiter = new TaskCompletionSource();
-                    returnWaiter = waiter;
-
+                    // 等用户关掉这个工程（关闭时先问保存，确认后再发 ReturnToManager）；
+                    // 载入期间就关掉的话 waiter 已经完成，这里不会阻塞
                     await waiter.Task;
                     returnWaiter = null;
                     window.Hide();

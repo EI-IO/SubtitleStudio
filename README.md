@@ -43,6 +43,7 @@ A project remembers the media path, the subtitles of every audio track and the s
 - **New**: press **New project** at the bottom of the list, type a name and confirm to enter the project right away; it is saved immediately and every later save writes to the same file.
 - **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open, while the other two close the editor and go back to the project manager so you can pick another project.
 - Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly; closing the window then quits the app.
+- Opening another project while a recognition or export is still running asks the running task to stop and then switches; if it cannot stop in time you are told to try again, so a new project never writes its subtitles onto the previous media's tracks.
 
 ## Quick start
 
