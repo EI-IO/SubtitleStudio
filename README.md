@@ -41,8 +41,8 @@ A project remembers the media path, the subtitles of every audio track and the s
 - If the media file is gone the project still opens: you get a warning, the subtitles stay, and the tracks show up as silent tracks (no audio file is generated) (relink the media before saving).
 
 - **New**: press **New project** at the bottom of the list, type a name and confirm to enter the project right away; it is saved immediately and every later save writes to the same file.
-- **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open.
-- Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly.
+- **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open, while the other two close the editor and go back to the project manager so you can pick another project.
+- Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly; closing the window then quits the app.
 
 ## Quick start
 

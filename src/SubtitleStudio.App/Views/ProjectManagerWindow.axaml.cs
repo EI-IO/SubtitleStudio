@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -28,6 +29,10 @@ public partial class ProjectManagerWindow : Window
     {
         InitializeComponent();
         Reload();
+
+        if (ProjectList.ContextMenu is { } menu)
+            menu.Opening += OnListMenuOpening;
+
     }
 
     /// <summary>启动时单独显示（不挂在还没露面的主窗口上）；返回 null 表示用户直接关掉了窗口。</summary>
@@ -59,20 +64,41 @@ public partial class ProjectManagerWindow : Window
         EmptyHint.IsVisible = entries.Count == 0;
     }
 
-    /// <summary>右键先把指针下的工程选中，再弹出菜单。</summary>
+    /// <summary>这次按下是不是落在某个工程项上；落在空白处时不能动上一次的选择。</summary>
+    private bool _pointerOnItem;
+
+    /// <summary>按在工程项上就选中它；按在空白处顺势清掉选择，免得右键误作用上一项。</summary>
     private void OnListPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(ProjectList).Properties.IsRightButtonPressed)
-            return;
+        var item = (e.Source as Control)?.FindAncestorOfType<ListBoxItem>();
+        _pointerOnItem = item is not null;
 
-        if (e.Source is Control source &&
-            source.FindAncestorOfType<ListBoxItem>() is { } item)
+        if (item is null)
         {
-            ProjectList.SelectedItem = item.DataContext;
+            ProjectList.SelectedItem = null;
+            return;
         }
+
+        if (e.GetCurrentPoint(ProjectList).Properties.IsRightButtonPressed)
+            ProjectList.SelectedItem = item.DataContext;
     }
 
-    private void OnListDoubleTapped(object? sender, TappedEventArgs e) => OpenSelected();
+    /// <summary>空白处右键：菜单不弹，避免「删除」删掉的是上一次选中的工程。</summary>
+    private void OnListMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (!_pointerOnItem)
+            e.Cancel = true;
+    }
+
+    /// <summary>双击必须落在工程项上；双击空白不该打开任何工程。</summary>
+    private void OnListDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if ((e.Source as Control)?.FindAncestorOfType<ListBoxItem>() is not { } item)
+            return;
+
+        ProjectList.SelectedItem = item.DataContext;
+        OpenSelected();
+    }
 
     private void OpenSelected()
     {

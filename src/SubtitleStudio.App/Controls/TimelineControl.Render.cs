@@ -179,13 +179,20 @@ public sealed partial class TimelineControl
         const double gap = 4;
         var rowHeight = WaveHeight + CueHeight;
         var buttonX = w - GutterWidth + (GutterWidth - buttonSize) / 2;
-        var stackTop = top + Math.Max(0, (rowHeight - (buttonSize * 2 + gap)) / 2);
+
+        // 素材没有音轨（只有画面，或素材已丢失）时没有音频可导：只留删除按钮
+        var canExportAudio = state.Media is { HasAudio: true };
+        var buttonCount = canExportAudio ? 2 : 1;
+        var stackTop = top + Math.Max(0, (rowHeight - (buttonSize * buttonCount + gap * (buttonCount - 1))) / 2);
         var exportButton = new Rect(buttonX, stackTop, buttonSize, buttonSize);
-        var deleteButton = new Rect(buttonX, stackTop + buttonSize + gap, buttonSize, buttonSize);
+        var deleteButton = canExportAudio
+            ? new Rect(buttonX, stackTop + buttonSize + gap, buttonSize, buttonSize)
+            : exportButton;
 
         if (ReferenceEquals(_hoverTrack, track))
         {
-            DrawAudioExportButton(context, exportButton, selected);
+            if (canExportAudio)
+                DrawAudioExportButton(context, exportButton, selected);
             DrawDeleteButton(context, deleteButton, selected);
         }
 

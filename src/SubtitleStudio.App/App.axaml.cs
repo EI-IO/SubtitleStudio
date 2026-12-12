@@ -60,35 +60,62 @@ public partial class App : Application
                     }
                 }
 
-                // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器
+                // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器：
+                // 这一路没有管理器循环，关窗时自己收尾，不能再藏起来等一个不存在的监听者
                 if (window.StartupFile is not null)
+                {
+                    window.ReturnToManager += (_, _) =>
+                    {
+                        window.AllowCloseNow();
+                        window.Close();
+                    };
+
                     return;
+                }
 
                 // 选工程之前先把主窗口藏起来：不然开机第一眼看到的是个空界面
                 window.Hide();
-                var choice = await ProjectManagerWindow.RunAsync();
-                if (choice is null || choice.Action == ProjectManagerAction.None)
-                {
-                    // 项目管理器直接被关掉 = 什么也不做，退出软件
-                    window.Close();
-                    return;
-                }
 
-                // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
-                window.Show();
-                window.Activate();
+                // 编辑窗口关掉后回管理器，直到用户把管理器关掉才真的退出
+                TaskCompletionSource? returnWaiter = null;
+                window.ReturnToManager += (_, _) => returnWaiter?.TrySetResult();
 
-                try
+                while (true)
                 {
-                    if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
-                        state.StartNewProject(choice.Name, choice.Id);
-                    else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
-                        await state.OpenProjectAsync(choice.Id);
-                }
-                catch (Exception ex)
-                {
-                    // 工程读坏了也别让主窗口跟着消失：报错后窗口照常留着
-                    state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
+                    var choice = await ProjectManagerWindow.RunAsync();
+                    if (choice is null || choice.Action == ProjectManagerAction.None)
+                    {
+                        // 项目管理器直接被关掉 = 退出软件
+                        window.AllowCloseNow();
+                        window.Close();
+                        return;
+                    }
+
+                    // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
+                    window.ResumeFromManager();
+                    window.Show();
+                    window.Activate();
+
+                    try
+                    {
+                        if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
+                            state.StartNewProject(choice.Name, choice.Id);
+                        else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
+                            await state.OpenProjectAsync(choice.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 工程读坏了也别让主窗口跟着消失：报错后窗口照常留着
+                        state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
+                    }
+
+                    // 等用户关掉这个工程（关闭时先问保存，确认后再发 ReturnToManager）
+                    var waiter = new TaskCompletionSource();
+                    returnWaiter = waiter;
+
+                    await waiter.Task;
+                    returnWaiter = null;
+                    window.Hide();
                 }
             };
         }

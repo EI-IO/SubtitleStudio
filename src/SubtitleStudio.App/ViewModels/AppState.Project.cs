@@ -73,6 +73,18 @@ public sealed partial class AppState
         ProjectId = id;
         ProjectName = name;
         IsProjectDirty = false;
+
+        // 从管理器切过来时上一个工程的东西必须清干净，否则新工程会接着用前一个的素材和字幕
+        ResetPlayback();
+        ResetTracks();
+        Media = null;
+        SelectedCue = null;
+        HasRecognized = false;
+        Style = CueStyle.Default;
+        InvalidateStyle();
+        ReloadStylePanel();
+        NotifyCuesChanged();
+        SchedulePreview();
         Status = Loc.T("Project.Created", ProjectName);
     }
 
@@ -138,6 +150,7 @@ public sealed partial class AppState
             OpenWithoutAudio(document, keepMedia: null, mediaMissing: false);
         }
 
+        EnsureProjectTracks(document);
         ApplyProjectTracks(document);
         IsProjectDirty = false;
         Status = mediaMissing
@@ -211,6 +224,41 @@ public sealed partial class AppState
             .DefaultIfEmpty(0)
             .Max();
         return Math.Max(30, end + 5);
+    }
+
+    /// <summary>
+    /// 工程里记着的音轨可能比当前素材多（素材被换成只有画面、或换成音轨更少的文件），
+    /// 缺的那几条补成空壳音轨，字幕才有地方放，否则保存后第 2 条起就丢了。
+    /// </summary>
+    private void EnsureProjectTracks(ProjectDocument document)
+    {
+        var source = document.Tracks ?? new List<ProjectTrack>();
+        if (source.Count == 0)
+            return;
+
+        var present = Tracks.Select(track => track.Number).ToHashSet();
+        var added = false;
+        foreach (var ordinal in source.Select(track => track.Ordinal).Distinct().OrderBy(number => number))
+        {
+            if (!present.Add(ordinal))
+                continue;
+
+            Tracks.Add(new TrackItem(new AudioStreamInfo(0, ordinal, "silent", 1, null, null))
+            {
+                Status = Loc.T("Project.NoAudioTrack")
+            });
+            added = true;
+        }
+
+        if (!added)
+            return;
+
+        var ordered = Tracks.OrderBy(track => track.Number).ToList();
+        Tracks.Clear();
+        foreach (var track in ordered)
+            Tracks.Add(track);
+
+        SelectedTrack ??= Tracks.FirstOrDefault();
     }
 
     /// <summary>把工程里的字幕放回对应音轨（按音轨序号对应）。</summary>

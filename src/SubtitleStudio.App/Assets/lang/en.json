@@ -61,6 +61,8 @@
     "Error.SwitchModel": "Failed to switch model",
     "Export.Ass": "Subtitles · ASS (styled)",
     "Export.AudioFailed": "{0} audio export failed: {1}",
+    "Export.AudioNoMedia": "No media loaded yet — open a video or audio file before exporting a track",
+    "Export.AudioNoStream": "This media has no audio track, so there is nothing to export",
     "Export.AudioSaved": "{0} audio exported: {1}",
     "Export.Audioing": "{0}: exporting audio…",
     "Export.AutoMoved": "Saved automatically to {0}",

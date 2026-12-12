@@ -34,6 +34,12 @@ public partial class MainWindow : Window
     /// <summary>已经问过「要不要保存」了，重入时不再弹。</summary>
     private bool _closeConfirmed;
 
+    /// <summary>保存确认框正开着，别被第二次关窗请求再弹一遍。</summary>
+    private bool _prompting;
+
+    /// <summary>编辑窗口要交回项目管理器了；App 负责弹管理器、再决定打开哪个工程。</summary>
+    public event EventHandler? ReturnToManager;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -177,8 +183,31 @@ public partial class MainWindow : Window
     /// <summary>关窗时把位置写进设置（最大化时记还原前的位置），下次启动原样恢复；停靠布局也一并存盘。</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // 真正退出（管理器关掉 / 启动失败）：先把窗口位置、布局存好，再停后台任务收摊
+        if (_closeConfirmed)
+        {
+            if (State is { } exiting)
+            {
+                var maximized = WindowState == WindowState.Maximized;
+                var pos = maximized ? _lastNormalPos ?? Position : Position;
+                var size = maximized ? _lastNormalSize ?? new Size(Width, Height) : new Size(Width, Height);
+                exiting.SaveWindowPlacement(pos.X, pos.Y, size.Width, size.Height, maximized);
+                Docking.DockLayoutStore.Save(exiting.Layout);
+
+                // 真退出时立刻收摊：停识别、停播放、删掉预抽的音轨缓存，
+                // 不留后台任务，也不在素材旁边留临时 wav。
+                exiting.CancelRecognition();
+                exiting.StopPlayback();
+                exiting.CleanupTemporaryAudio();
+                exiting.DisposePreview();
+            }
+
+            base.OnClosing(e);
+            return;
+        }
+
         // 有素材并且正在忙（载入/识别/导出/解码）时不退出，缩到托盘继续跑，
-        // 免得用户手滑关窗把跑了一半的识别白扔。托盘菜单里的「关闭」才真退出。
+        // 免得用户手滑关窗把跑了一半的识别白扔。托盘菜单里的「关闭」才问保存。
         if (!_exitFromTray && State is { Media: not null, IsBusy: true })
         {
             e.Cancel = true;
@@ -186,62 +215,60 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 有没保存的改动：先问一句再关
-        if (!_closeConfirmed && State is { IsProjectDirty: true } dirtyState)
-        {
-            e.Cancel = true;
+        // 编辑窗口从不直接关掉：问完要不要保存，就把窗口交回项目管理器
+        e.Cancel = true;
 
-            // 从托盘退出时窗口是藏着的：先亮出来，确认框才不会挂在看不见的 owner 上
-            if (!IsVisible)
-                RestoreFromTray();
+        // 从托盘退出时窗口是藏着的：先亮出来，确认框才不会挂在看不见的 owner 上
+        if (!IsVisible)
+            RestoreFromTray();
 
-            PromptSaveAndClose(dirtyState);
-            return;
-        }
-
-        if (State is { } state)
-        {
-            var maximized = WindowState == WindowState.Maximized;
-            var pos = maximized ? _lastNormalPos ?? Position : Position;
-            var size = maximized ? _lastNormalSize ?? new Size(Width, Height) : new Size(Width, Height);
-            state.SaveWindowPlacement(pos.X, pos.Y, size.Width, size.Height, maximized);
-            Docking.DockLayoutStore.Save(state.Layout);
-
-            // 真退出时立刻收摊：停识别、停播放、删掉预抽的音轨缓存，
-            // 不留后台任务，也不在素材旁边留临时 wav。
-            state.CancelRecognition();
-            state.StopPlayback();
-            state.CleanupTemporaryAudio();
-            state.DisposePreview();
-        }
-
-        base.OnClosing(e);
+        PromptSaveAndReturn();
     }
 
-    /// <summary>有未保存改动时问一句：保存 / 不保存 / 取消；选取消就留在窗口里。</summary>
-    private async void PromptSaveAndClose(AppState state)
+    /// <summary>
+    /// 关编辑窗口前问一句要不要保存：存好（或明确不存）就藏起窗口、回到项目管理器；
+    /// 选取消或存盘失败就留在窗口里继续编辑。
+    /// </summary>
+    private async void PromptSaveAndReturn()
     {
-        var choice = await SavePromptWindow.AskAsync(this, state.ProjectName);
-        switch (choice)
-        {
-            case SavePromptChoice.Save:
-                // 存盘失败（比如没权限）就别关了，让用户看到错误提示
-                if (!state.SaveProject())
-                {
-                    _exitFromTray = false;
-                    return;
-                }
-                break;
-            case SavePromptChoice.DontSave:
-                break;
-            default:
-                _exitFromTray = false;
-                return;
-        }
+        if (_prompting)
+            return;
 
-        _closeConfirmed = true;
-        Close();
+        _prompting = true;
+        try
+        {
+            if (State is { IsProjectDirty: true } state)
+            {
+                var choice = await SavePromptWindow.AskAsync(this, state.ProjectName);
+                switch (choice)
+                {
+                    case SavePromptChoice.Save:
+                        // 存盘失败（比如没权限）就别关，让用户看到错误提示
+                        if (!state.SaveProject())
+                            return;
+                        break;
+                    case SavePromptChoice.DontSave:
+                        break;
+                    default:
+                        return;
+                }
+            }
+
+            _exitFromTray = false;
+            Hide();
+            ReturnToManager?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            _prompting = false;
+        }
     }
+
+    /// <summary>从项目管理器回来：清掉上一轮「从托盘退出」的状态。</summary>
+    public void ResumeFromManager() => _exitFromTray = false;
+
+    /// <summary>真正退出：下一次 Close 不再被拦，也不再回项目管理器。</summary>
+    public void AllowCloseNow() => _closeConfirmed = true;
 
     /// <summary>缩到托盘：任务继续在后台跑，托盘右键可回到窗口或退出。</summary>
     private void MinimizeToTray()

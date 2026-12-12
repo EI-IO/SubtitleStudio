@@ -195,8 +195,27 @@ public sealed partial class AppState
     /// <summary>把单条音轨原样导出成音频文件（默认 m4a）。</summary>
     public async Task ExportTrackAudioAsync(TrackItem track, string extension = AudioExporter.DefaultExtension)
     {
-        if (Media is null || track.IsExportingAudio)
+        if (track.IsExportingAudio)
             return;
+
+        // 空工程 / 素材没有音轨 / 素材文件已经不在了：直接说明白，不要拿空路径去调 ffmpeg
+        if (Media is null)
+        {
+            Status = Loc.T("Export.AudioNoMedia");
+            return;
+        }
+
+        if (!File.Exists(Media.Path))
+        {
+            Status = Loc.T("Status.NoPlayableMedia");
+            return;
+        }
+
+        if (!Media.HasAudio)
+        {
+            Status = Loc.T("Export.AudioNoStream");
+            return;
+        }
 
         var dir = await PickExportFolderAsync();
         if (dir is null)

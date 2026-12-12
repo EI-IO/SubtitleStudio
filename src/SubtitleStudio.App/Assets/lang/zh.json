@@ -61,6 +61,8 @@
     "Error.SwitchModel": "切换模型失败",
     "Export.Ass": "字幕 · ASS（带样式）",
     "Export.AudioFailed": "{0} 导出音频失败：{1}",
+    "Export.AudioNoMedia": "还没有素材，先打开一个视频或音频文件再导出音轨",
+    "Export.AudioNoStream": "这个素材没有音轨，没有音频可以导出",
     "Export.AudioSaved": "{0} 音频已导出：{1}",
     "Export.Audioing": "{0}：导出音频…",
     "Export.AutoMoved": "已自动改存到 {0}",
