@@ -43,8 +43,13 @@ public partial class App : Application
                 window.StartupFile = Path.GetFullPath(startupFile);
             desktop.MainWindow = window;
 
+            // 每次 Show() 都会再触发 Opened：这套启动流程只能跑一次，否则会叠出多套管理器循环
+            var started = false;
             window.Opened += async (_, _) =>
             {
+                if (started)
+                    return;
+                started = true;
                 // 第一次启动先选语言，选完再进项目管理器
                 if (firstRun)
                 {
@@ -101,17 +106,27 @@ public partial class App : Application
                     window.Show();
                     window.Activate();
 
+                    var switched = true;
                     try
                     {
                         if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
-                            await state.StartNewProjectAsync(choice.Name, choice.Id);
+                            switched = await state.StartNewProjectAsync(choice.Name, choice.Id);
                         else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
-                            await state.OpenProjectAsync(choice.Id);
+                            switched = await state.OpenProjectAsync(choice.Id);
                     }
                     catch (Exception ex)
                     {
                         // 工程读坏了也别让主窗口跟着消失：报错后窗口照常留着
                         state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
+                    }
+
+                    if (!switched)
+                    {
+                        // 后台任务没停下来：退回管理器，并把这句原因带到管理器上显示
+                        ProjectManagerWindow.PendingNotice = state.Status;
+                        returnWaiter = null;
+                        window.Hide();
+                        continue;
                     }
 
                     // 等用户关掉这个工程（关闭时先问保存，确认后再发 ReturnToManager）；

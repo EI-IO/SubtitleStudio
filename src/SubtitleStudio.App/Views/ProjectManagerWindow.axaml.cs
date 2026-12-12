@@ -25,10 +25,21 @@ public sealed record ProjectManagerResult(ProjectManagerAction Action, string? I
 /// </summary>
 public partial class ProjectManagerWindow : Window
 {
+    /// <summary>切换被拒时给用户看的提示，显示一次就清掉。</summary>
+    public static string? PendingNotice { get; set; }
+
     public ProjectManagerWindow()
     {
         InitializeComponent();
         Reload();
+        if (string.IsNullOrWhiteSpace(PendingNotice))
+            NoticeText.IsVisible = false;
+        else
+        {
+            NoticeText.Text = PendingNotice;
+            PendingNotice = null;
+        }
+
 
         if (ProjectList.ContextMenu is { } menu)
             menu.Opening += OnListMenuOpening;
@@ -111,9 +122,9 @@ public partial class ProjectManagerWindow : Window
         if (string.IsNullOrWhiteSpace(name))
             return;
 
-        var document = new ProjectDocument { Name = name.Trim() };
-        var id = ProjectStore.Save(null, document);
-        Finish(new ProjectManagerResult(ProjectManagerAction.New, id, document.Name));
+        // 这里只把名字带回去：工程文件等主线程过了「后台任务是否停稳」的守卫再写，
+        // 否则切换被拒时会留下一个没人用的空工程
+        Finish(new ProjectManagerResult(ProjectManagerAction.New, null, name.Trim()));
     }
 
     private async void OnMenuRename(object? sender, RoutedEventArgs e)

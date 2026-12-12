@@ -12,6 +12,7 @@
     <StackPanel Spacing="4">
       <TextBlock Text="{DynamicResource L.Project.Title}" FontSize="20" FontWeight="SemiBold" />
       <TextBlock Text="{DynamicResource L.Project.Hint}" Opacity="0.6" FontSize="12.5" TextWrapping="Wrap" />
+      <TextBlock x:Name="NoticeText" FontSize="12.5" Foreground="#F0A0A0" TextWrapping="Wrap" />
     </StackPanel>
 
     <Border Grid.Row="1" Margin="0,14" Background="#1C1C21" CornerRadius="6">

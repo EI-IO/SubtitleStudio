@@ -45,16 +45,16 @@ public sealed partial class AppState
         var tasks = new List<Task>(tracks.Count);
         for (var i = 0; i < tracks.Count; i++)
         {
-            var task = PrepareTrackAudioAsync(info.Path, tracks[i], info.DurationSeconds, i, tracks.Count, cts.Token);
+            var task = PrepareTrackAudioAsync(info.Path, tracks[i], info.DurationSeconds, i, tracks.Count, cts, cts.Token);
             _audioPreparation[tracks[i]] = task;
             tasks.Add(task);
         }
 
-        _ = FinishPreparingAsync(tasks);
+        _ = FinishPreparingAsync(tasks, cts);
     }
 
     /// <summary>全部音轨抽完（或取消）后收起圆环，别把「正在提取」留在界面上。</summary>
-    private async Task FinishPreparingAsync(List<Task> tasks)
+    private async Task FinishPreparingAsync(List<Task> tasks, CancellationTokenSource cts)
     {
         try
         {
@@ -64,6 +64,10 @@ public sealed partial class AppState
         {
             // 单条失败已经各自处理过
         }
+
+        // 已经切工程/换素材了：这份任务作废，别把新工程正在跑的预抽进度清掉
+        if (!ReferenceEquals(_audioCts, cts))
+            return;
 
         IsPreparingAudio = false;
 
@@ -76,7 +80,7 @@ public sealed partial class AppState
     }
 
     private async Task PrepareTrackAudioAsync(string path, TrackItem track, double duration,
-        int index, int total, CancellationToken token)
+        int index, int total, CancellationTokenSource cts, CancellationToken token)
     {
         var wav = TempWorkspace.CreateFilePath(path, ".wav");
         try
@@ -93,7 +97,7 @@ public sealed partial class AppState
                     track.Progress = p;
 
                     // 识别没在跑的时候，圆环显示抽音轨的整体进度（多音轨按条数均分）
-                    if (!IsBusy)
+                    if (!IsBusy && ReferenceEquals(_audioCts, cts))
                     {
                         Progress = (index + Math.Clamp(p, 0, 1)) / total;
                         BusyText = Loc.T("Busy.ExtractingTrack", track.LabelShort);

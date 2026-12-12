@@ -97,13 +97,17 @@ public sealed partial class AppState
                     }
                 });
 
+                // 空壳音轨（Index < 0）没有音轨流可映射：这条轨导出时不带音频，
+                // 否则 ffmpeg 会失败并连带中断整批导出
+                var trackAudio = track.Info.Index >= 0 ? audioSource : null;
+
                 var request = new OverlayExportRequest(
                     output, format, layout.Width, layout.Height, fps, duration, cues, Style)
                 {
                     RenderScale = layout.Scale,
                     CenterVertically = true,
                     Preset = SelectedPreset?.Value,
-                    AudioSource = audioSource,
+                    AudioSource = trackAudio,
                     AudioStart = windowStart,
                     // 每条轨道的 Ordinal 从 1 开始，音频输入里的相对序号从 0 开始
                     AudioOrdinal = Math.Max(0, track.Number - 1)

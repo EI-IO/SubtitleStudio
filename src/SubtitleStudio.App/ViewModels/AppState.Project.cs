@@ -98,8 +98,16 @@ public sealed partial class AppState
 
         if (string.IsNullOrWhiteSpace(id))
         {
-            var document = new ProjectDocument { Name = name };
-            id = ProjectStore.Save(null, document);
+            try
+            {
+                // 先过守卫再落盘：切换被拒时不在磁盘上留一个没人用的空工程
+                id = ProjectStore.Save(null, new ProjectDocument { Name = name });
+            }
+            catch (Exception ex)
+            {
+                ReportError(Loc.T("Project.SaveFailed", ex.Message));
+                return false;
+            }
         }
 
         ProjectId = id;

@@ -43,7 +43,7 @@ A project remembers the media path, the subtitles of every audio track and the s
 - **New**: press **New project** at the bottom of the list, type a name and confirm to enter the project right away; it is saved immediately and every later save writes to the same file.
 - **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open, while the other two close the editor and go back to the project manager so you can pick another project.
 - Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly; closing the window then quits the app.
-- Opening another project while a recognition or export is still running asks the running task to stop and then switches; if it cannot stop in time you are told to try again, so a new project never writes its subtitles onto the previous media's tracks.
+- Opening another project while a recognition or export is still running asks the running task to stop and then switches; if an export cannot be stopped in time you are sent back to the project manager with a “still busy” notice, and the previous project stays untouched.
 
 ## Quick start
 
@@ -161,7 +161,7 @@ Choose **Export** in the preview panel:
 | SRT / ASS / VTT | Subtitle files for players and other editors. |
 
 - **Region export**: right-click a track on the timeline and choose **New region** to mark a blue region (dark blue edges, light blue fill); you can add several and drag either edge to adjust it. With **Range export** checked, every region becomes its own video, placed in a folder named after its track number (`1/`, `2/`, …), while all regions are joined back to back into **one** subtitle file (named `-clip-merged`, rebased to 0 s). Right-click inside a region to delete it.
-- **Export with audio**: the source audio track is muxed into the subtitle video (AAC for MP4, Opus for MKV, PCM for MOV). Unavailable when the media has no audio.
+- **Export with audio**: the source audio track is muxed into the subtitle video (AAC for MP4, Opus for MKV, PCM for MOV). Unavailable when the media has no audio. Shell tracks inside a project (missing media or no media picked) render their videos without audio instead of failing the whole batch.
 - **Encoder settings**: nothing to tune by hand — MKV (VP9) always uses CRF 30 and MP4 (H.264) uses CRF 20.
 - Exporting overlay video produces one file per ticked track that has subtitles.
 - Each track's audio can also be exported as `.m4a` from the button that appears when you hover over its row.
