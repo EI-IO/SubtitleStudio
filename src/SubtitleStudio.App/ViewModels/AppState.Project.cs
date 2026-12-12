@@ -61,9 +61,41 @@ public sealed partial class AppState
         }
     }
 
-    /// <summary>项目管理器里新建工程：文件已经存好（id 也拿到了），这里只接管状态。</summary>
-    public void StartNewProject(string name, string? id = null)
+    /// <summary>
+    /// 切工程之前先把后台任务停下来：识别可以取消，导出打断不了就直接拒绝这次切换。
+    /// 否则旧任务会把进度和状态写进刚切过来的工程。
+    /// </summary>
+    private async Task<bool> WaitForIdleAsync()
     {
+        if (IsExporting)
+        {
+            Status = Loc.T("Project.Busy");
+            return false;
+        }
+
+        if (!IsBusy)
+            return true;
+
+        CancelRecognition();
+        for (var i = 0; i < 100 && IsBusy; i++)
+            await Task.Delay(100);
+
+        if (IsBusy)
+        {
+            Status = Loc.T("Project.Busy");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>项目管理器里新建工程：文件已经存好（id 也拿到了），这里只接管状态。</summary>
+    public async Task<bool> StartNewProjectAsync(string name, string? id = null)
+    {
+        // 新建同样要等旧任务停下来，否则识别结果和进度会挂到新工程上
+        if (!await WaitForIdleAsync())
+            return false;
+
         if (string.IsNullOrWhiteSpace(id))
         {
             var document = new ProjectDocument { Name = name };
@@ -86,6 +118,7 @@ public sealed partial class AppState
         NotifyCuesChanged();
         SchedulePreview();
         Status = Loc.T("Project.Created", ProjectName);
+        return true;
     }
 
     /// <summary>打开工程：读配置 → 载素材 → 按音轨序号回填字幕。</summary>
@@ -93,18 +126,8 @@ public sealed partial class AppState
     {
         // 识别/导出还在跑的时候切工程会拿旧音轨装新字幕（LoadMediaAsync 见 IsBusy 直接返回），
         // 先请求停掉，等它真正落下来；再等不到就拒绝这次切换
-        if (IsBusy)
-        {
-            CancelRecognition();
-            for (var i = 0; i < 100 && IsBusy; i++)
-                await Task.Delay(100);
-        }
-
-        if (IsBusy)
-        {
-            Status = Loc.T("Project.Busy");
+        if (!await WaitForIdleAsync())
             return false;
-        }
 
         var document = ProjectStore.Load(id);
         if (document is null)

@@ -104,7 +104,7 @@ public partial class App : Application
                     try
                     {
                         if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
-                            state.StartNewProject(choice.Name, choice.Id);
+                            await state.StartNewProjectAsync(choice.Name, choice.Id);
                         else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
                             await state.OpenProjectAsync(choice.Id);
                     }

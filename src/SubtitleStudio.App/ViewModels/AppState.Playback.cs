@@ -88,7 +88,11 @@ public sealed partial class AppState
 
             if (!_playback.IsReady)
             {
-                var indexes = Tracks.Where(t => t.ExportEnabled).Select(t => t.Info.Index).ToList();
+                // 空壳音轨（Index < 0，素材没音轨/素材丢失时补的）没有音轨流，混音时必须剔掉
+                var indexes = Tracks
+                    .Where(t => t.ExportEnabled && t.Info.Index >= 0)
+                    .Select(t => t.Info.Index)
+                    .ToList();
                 if (indexes.Count == 0)
                 {
                     Status = Loc.T("Status.NoTrackForPlayback");

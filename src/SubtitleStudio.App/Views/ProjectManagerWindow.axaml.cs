@@ -32,7 +32,6 @@ public partial class ProjectManagerWindow : Window
 
         if (ProjectList.ContextMenu is { } menu)
             menu.Opening += OnListMenuOpening;
-
     }
 
     /// <summary>启动时单独显示（不挂在还没露面的主窗口上）；返回 null 表示用户直接关掉了窗口。</summary>
