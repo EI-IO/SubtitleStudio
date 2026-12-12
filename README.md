@@ -32,9 +32,19 @@ The Releases page offers four packages:
 - The installer is not code-signed, so Windows SmartScreen may warn on first launch. Choose **More info → Run anyway**.
 - The slim packages need the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). All packages include ffmpeg.
 
+## Projects
+
+The project manager opens first at every start: it lists the projects saved on this machine, double-click one (or press **Open**) to continue where you left off, and projects can be created, renamed and deleted right there. Closing the project manager without picking anything quits the app.
+
+A project remembers the media path, the subtitles of every audio track and the subtitle style; it lives as a `.ssproj` file under `%LOCALAPPDATA%\SubtitleStudio\projects`. On the very first run you pick the interface language before the project manager appears.
+
+- **New**: type a name and start right away; the project is saved immediately and every later save writes to the same file.
+- **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open.
+- Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly.
+
 ## Quick start
 
-1. Open the app and choose **Open file**, or drag a video onto the window.
+1. Open the app. On the very first run you pick the interface language, then the project manager opens: create or open a project, then choose **Open file** or drag a video onto the window.
 2. The audio tracks appear as rows on the timeline. Tick the tracks you want to work on.
 3. Pick a recognition model in the title bar, then click **Start recognition**.
 4. Correct the text in the subtitle list, and drag subtitle blocks on the timeline to fix their timing.
@@ -132,6 +142,7 @@ The style bar controls the font, size, text color, outline and distance from the
 - **Fonts:** the font menu lists system fonts and includes **Import other font…** for `.ttf`, `.otf` and `.ttc` files. Imported fonts are copied into your user profile and remain available after a restart; they do not have to be installed for the whole system.
 - **Colors:** click a color swatch to open a full palette with hue, shade, transparency and common colors. The preview updates as you choose. A hex value can also be typed directly.
 - **Quality:** Smooth, HD and Ultra set the render size, and a **Custom** option accepts any factor from 0.25 to 4. The current export size is shown next to the quality selector, for example `226×122 · 1 line · 20 chars/line`.
+- **Size / bold / italic:** the font size defaults to 32; ticking **Bold** or **Italic** changes the preview, the overlay videos and the ASS style line together, and fonts without a matching face get simulated bold or slant.
 
 The preview shows the subtitle inside the full video frame. The exported overlay video is cropped around the subtitle text, so it is much smaller than the source frame. Each track can produce a differently sized overlay.
 
@@ -148,7 +159,7 @@ Choose **Export** in the preview panel:
 
 - **Region export**: right-click a track on the timeline and choose **New region** to mark a blue region (dark blue edges, light blue fill); you can add several and drag either edge to adjust it. With **Range export** checked, every region becomes its own video, placed in a folder named after its track number (`1/`, `2/`, …), while all regions are joined back to back into **one** subtitle file (named `-clip-merged`, rebased to 0 s). Right-click inside a region to delete it.
 - **Export with audio**: the source audio track is muxed into the subtitle video (AAC for MP4, Opus for MKV, PCM for MOV). Unavailable when the media has no audio.
-- **Encoder settings**: CRF and bitrate can be set by hand; `auto` keeps the defaults (CRF 30 for MKV, 20 for MP4).
+- **Encoder settings**: nothing to tune by hand — MKV (VP9) always uses CRF 30 and MP4 (H.264) uses CRF 20.
 - Exporting overlay video produces one file per ticked track that has subtitles.
 - Each track's audio can also be exported as `.m4a` from the button that appears when you hover over its row.
 - Exports use the source frame rate.

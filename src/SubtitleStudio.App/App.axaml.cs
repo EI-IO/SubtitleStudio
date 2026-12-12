@@ -43,9 +43,10 @@ public partial class App : Application
                 window.StartupFile = Path.GetFullPath(startupFile);
             desktop.MainWindow = window;
 
-            if (firstRun)
+            window.Opened += async (_, _) =>
             {
-                window.Opened += async (_, _) =>
+                // 第一次启动先选语言，选完再进项目管理器
+                if (firstRun)
                 {
                     var code = await LanguagePickerWindow.PickAsync(window);
                     if (!string.IsNullOrWhiteSpace(code))
@@ -57,8 +58,25 @@ public partial class App : Application
                         // 直接关掉也算选过了：记下当前（跟随系统）的语言，下次不再弹
                         state.PersistLanguage();
                     }
-                };
-            }
+                }
+
+                // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器
+                if (window.StartupFile is not null)
+                    return;
+
+                var choice = await ProjectManagerWindow.PickAsync(window);
+                if (choice is null || choice.Action == ProjectManagerAction.None)
+                {
+                    // 项目管理器直接被关掉 = 什么也不做，退出软件
+                    window.Close();
+                    return;
+                }
+
+                if (choice.Action == ProjectManagerAction.New && !string.IsNullOrWhiteSpace(choice.Name))
+                    state.StartNewProject(choice.Name);
+                else if (choice.Action == ProjectManagerAction.Open && !string.IsNullOrWhiteSpace(choice.Id))
+                    await state.OpenProjectAsync(choice.Id);
+            };
         }
 
         base.OnFrameworkInitializationCompleted();

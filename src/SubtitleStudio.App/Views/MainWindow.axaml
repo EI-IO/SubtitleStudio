@@ -13,15 +13,12 @@
 
   <DockPanel>
 
-    <!-- 底部状态条：文件名 / 语言 / 重置布局 / 错误 / 进度 / 识别模型 -->
+    <!-- 底部状态条：语言 / 重置布局 / 错误 / 进度 / 识别模型 / 文件名 -->
     <Border DockPanel.Dock="Bottom" Background="#1C1C21" Padding="12,4" BorderBrush="#2A2A31" BorderThickness="0,1,0,0">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto">
-        <TextBlock Text="{Binding MediaTitle}" Foreground="#7F8798"
-                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="360" />
-
-        <!-- 语言切换放在文件名后面；面板被拖乱时再从旁边一键还原默认四区 -->
-        <ComboBox Grid.Column="1" x:Name="LanguageBox" FontSize="11" Padding="7,1" Height="22"
-                  MinWidth="96" Margin="14,0,0,0" VerticalAlignment="Center"
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto">
+        <!-- 语言切换放在最左；面板被拖乱时再从旁边一键还原默认四区 -->
+        <ComboBox x:Name="LanguageBox" FontSize="11" Padding="7,1" Height="22"
+                  MinWidth="96" VerticalAlignment="Center"
                   AutomationProperties.Name="LanguageBox"
                   SelectionChanged="OnLanguageChanged"
                   ToolTip.Tip="{DynamicResource L.Language.Tooltip}">
@@ -31,11 +28,11 @@
             </DataTemplate>
           </ComboBox.ItemTemplate>
         </ComboBox>
-        <Button Grid.Column="2" Content="{DynamicResource L.Button.ResetLayout}" FontSize="11" Padding="8,1" Margin="8,0,12,0"
+        <Button Grid.Column="1" Content="{DynamicResource L.Button.ResetLayout}" FontSize="11" Padding="8,1" Margin="8,0,12,0"
                 VerticalAlignment="Center" Click="OnResetLayoutClick"
                 ToolTip.Tip="{DynamicResource L.Tip.ResetLayout}" />
 
-        <Panel Grid.Column="3" Margin="0,0,12,0" VerticalAlignment="Center">
+        <Panel Grid.Column="2" Margin="0,0,12,0" VerticalAlignment="Center">
           <Border Background="#3A1B1B" BorderBrush="#6B2B2B" BorderThickness="1" CornerRadius="3"
                   Padding="7,1" HorizontalAlignment="Left" Cursor="Hand"
                   IsVisible="{Binding HasError}" PointerPressed="OnErrorClick">
@@ -53,13 +50,18 @@
           </Border>
         </Panel>
 
-        <ProgressBar Grid.Column="4" IsVisible="{Binding IsBusy}" Value="{Binding Progress}" Maximum="1"
+        <ProgressBar Grid.Column="3" IsVisible="{Binding IsBusy}" Value="{Binding Progress}" Maximum="1"
                      Width="170" Height="6" Margin="0,0,12,0" VerticalAlignment="Center" />
-        <Button Grid.Column="5" Content="{DynamicResource L.Button.Elevate}" FontSize="11" Padding="8,1" Margin="0,0,12,0"
+        <Button Grid.Column="4" Content="{DynamicResource L.Button.Elevate}" FontSize="11" Padding="8,1" Margin="0,0,12,0"
                 VerticalAlignment="Center" Click="OnElevateClick"
                 IsVisible="{Binding ErrorIsPermission}"
                 ToolTip.Tip="{DynamicResource L.Tip.Elevate}" />
-        <TextBlock Grid.Column="6" Text="{Binding AudioInfo}" Foreground="#6F7686" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="5" Text="{Binding AudioInfo}" Foreground="#6F7686" Margin="0,0,12,0" VerticalAlignment="Center" />
+
+        <!-- 灰色文件名放最右 -->
+        <TextBlock Grid.Column="6" Text="{Binding MediaTitle}" Foreground="#7F8798" Margin="12,0,0,0"
+                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" MaxWidth="360" />
       </Grid>
     </Border>
 

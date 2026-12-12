@@ -1,0 +1,49 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="SubtitleStudio.App.Views.ProjectManagerWindow"
+        Title="{DynamicResource L.Project.Title}"
+        Width="720" Height="480"
+        MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterScreen"
+        Background="#151518"
+        FontFamily="Microsoft YaHei">
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="24,20,24,18">
+    <StackPanel Spacing="4">
+      <TextBlock Text="{DynamicResource L.Project.Title}" FontSize="20" FontWeight="SemiBold" />
+      <TextBlock Text="{DynamicResource L.Project.Hint}" Opacity="0.6" FontSize="12.5" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border Grid.Row="1" Margin="0,14" Background="#1C1C21" CornerRadius="6">
+      <Grid>
+        <ListBox x:Name="ProjectList" Background="Transparent" BorderThickness="0"
+                 SelectionChanged="OnSelectionChanged" DoubleTapped="OnListDoubleTapped">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Margin="6,5" Spacing="3">
+                <TextBlock Text="{Binding Name}" FontSize="14" />
+                <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="#8A93A5"
+                           MaxWidth="600" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="EmptyHint" Text="{DynamicResource L.Project.Empty}" Opacity="0.4"
+                   FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   IsHitTestVisible="False" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+      <Button x:Name="NewButton" Content="{DynamicResource L.Project.New}" Click="OnNewClick" />
+      <Button x:Name="OpenButton" Grid.Column="1" Margin="8,0,0,0"
+              Content="{DynamicResource L.Project.Open}" Click="OnOpenClick" />
+      <Button x:Name="RenameButton" Grid.Column="2" Margin="8,0,0,0"
+              Content="{DynamicResource L.Project.Rename}" Click="OnRenameClick" />
+      <Button x:Name="DeleteButton" Grid.Column="4" Margin="0,0,8,0"
+              Content="{DynamicResource L.Project.Delete}" Click="OnDeleteClick" />
+      <Button x:Name="CloseButton" Grid.Column="5"
+              Content="{DynamicResource L.Project.Close}" Click="OnCloseClick" />
+    </Grid>
+  </Grid>
+</Window>

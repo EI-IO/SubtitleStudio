@@ -87,12 +87,6 @@ public sealed class AsrSettings
     /// <summary>自定义档的字号倍率（0.25～4）。</summary>
     public double ExportCustomScale { get; set; } = 1.5;
 
-    /// <summary>编码 CRF；null 表示用该格式的默认值。</summary>
-    public int? ExportCrf { get; set; }
-
-    /// <summary>目标码率/码率上限，例如 8M；空表示按 CRF 走。</summary>
-    public string ExportBitrate { get; set; } = string.Empty;
-
     /// <summary>x264 预设（ultrafast…veryslow）；空表示 medium。</summary>
     public string ExportPreset { get; set; } = string.Empty;
 
@@ -149,8 +143,6 @@ public sealed class AsrSettings
         UseGpu = UseGpu,
         ExportQualityLevel = ExportQualityLevel,
         ExportCustomScale = ExportCustomScale,
-        ExportCrf = ExportCrf,
-        ExportBitrate = ExportBitrate,
         ExportPreset = ExportPreset,
         ExportWithAudio = ExportWithAudio,
         // 列表要深拷贝：设置窗口改的是副本，写盘前不碰正在用的配置

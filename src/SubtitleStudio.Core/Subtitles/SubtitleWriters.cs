@@ -53,7 +53,7 @@ public static class SubtitleWriters
                       "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding");
         sb.AppendLine($"Style: Default,{style.FontFamily},{style.FontSize:0.#}," +
                       $"{ToAssColor(style.PrimaryColor)},&H000000FF,{ToAssColor(style.OutlineColor)},&H64000000," +
-                      $"{(style.Bold ? -1 : 0)},0,0,0,100,100,0,0,1,{style.OutlineWidth:0.#},{style.Shadow:0.#},2,40,40,{style.MarginBottom:0.#},1");
+                      $"{(style.Bold ? -1 : 0)},{(style.Italic ? -1 : 0)},0,0,100,100,0,0,1,{style.OutlineWidth:0.#},{style.Shadow:0.#},2,40,40,{style.MarginBottom:0.#},1");
         sb.AppendLine();
         sb.AppendLine("[Events]");
         sb.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");

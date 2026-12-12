@@ -34,12 +34,6 @@ public sealed record OverlayExportRequest(
     /// <summary>紧凑画布（画面就是字幕本身）时文字垂直居中。</summary>
     public bool CenterVertically { get; init; }
 
-    /// <summary>质量参数 CRF：VP9 默认 30（0～63），x264 默认 20（0～51）；null 表示用默认值。</summary>
-    public int? Crf { get; init; }
-
-    /// <summary>目标码率或码率上限，例如 8M；空表示纯 CRF 恒定质量。</summary>
-    public string? Bitrate { get; init; }
-
     /// <summary>x264 预设（ultrafast…veryslow）；不认识的值按 medium 处理。</summary>
     public string? Preset { get; init; }
 
@@ -94,8 +88,6 @@ public static class OverlayVideoExporter
         var fps = Math.Clamp(request.Fps, 1, 120);
         var totalFrames = Math.Max(1, (int)Math.Ceiling(request.Duration * fps));
 
-        // 编码参数：界面上填了就按填的来，没填用各格式的老默认值
-        var bitrate = string.IsNullOrWhiteSpace(request.Bitrate) ? null : request.Bitrate.Trim();
         var preset = NormalizePreset(request.Preset);
         var cpuUsed = Math.Clamp(request.CpuUsed ?? 2, 0, 8);
 
@@ -147,7 +139,7 @@ public static class OverlayVideoExporter
                     "-pix_fmt", "yuva420p",
                     "-auto-alt-ref", "0",
                     "-b:v", "0",
-                    "-crf", Math.Clamp(request.Crf ?? 30, 0, 63).ToString(CultureInfo.InvariantCulture),
+                    "-crf", "30",
                     "-row-mt", "1",
                     "-deadline", "good",
                     "-cpu-used", cpuUsed.ToString(CultureInfo.InvariantCulture)
@@ -170,17 +162,10 @@ public static class OverlayVideoExporter
                     "-c:v", "libx264",
                     "-pix_fmt", "yuv420p",
                     "-preset", preset ?? "medium",
-                    "-crf", Math.Clamp(request.Crf ?? 20, 0, 51).ToString(CultureInfo.InvariantCulture),
+                    "-crf", "20",
                     "-movflags", "+faststart"
                 });
                 break;
-        }
-
-        // 填了码率就作为码率上限（VP9 / x264 都认）；不填则纯 CRF 质量优先
-        if (bitrate is not null)
-        {
-            args.Add("-b:v");
-            args.Add(bitrate);
         }
 
         // 容器决定音频编码：MKV 里装 Opus（也认 Vorbis），MOV 走 PCM，MP4 走 AAC

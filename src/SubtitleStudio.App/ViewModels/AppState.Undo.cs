@@ -49,6 +49,9 @@ public sealed partial class AppState
             return;
         }
 
+        // 动过字幕就算有未保存改动（存盘后清掉）
+        MarkDirty();
+
         AddUndoSnapshot(Capture(label));
 
         _redo.Clear();

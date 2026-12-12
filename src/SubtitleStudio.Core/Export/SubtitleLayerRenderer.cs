@@ -54,7 +54,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
     public static Func<string, string?>? FontFileResolver { get; set; }
 
     /// <summary>字体解析很贵（可能要从磁盘读 ttf），按「家族 + 粗细」缓存。</summary>
-    private static readonly Dictionary<(string Family, bool Bold), (SKTypeface Face, bool FromFile)> Typefaces = new();
+    private static readonly Dictionary<(string Family, bool Bold, bool Italic), (SKTypeface Face, bool FromFile)> Typefaces = new();
 
     /// <summary>缓存上限：超过就整表清掉（文件字体要 Dispose），避免导入很多字体后只增不减。</summary>
     private const int MaxCachedTypefaces = 16;
@@ -71,7 +71,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
     /// <summary>给尺寸计算（OverlayLayout）复用同一套字体解析。</summary>
     public static (SKTypeface Face, bool FromFile) ResolveTypefaceFor(CueStyle style)
     {
-        var key = (style.FontFamily, style.Bold);
+        var key = (style.FontFamily, style.Bold, style.Italic);
 
         lock (TypefaceLock)
         {
@@ -104,6 +104,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
     private static (SKTypeface Face, bool FromFile) LoadTypeface(CueStyle style)
     {
         var weight = style.Bold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
+        var slant = style.Italic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright;
 
         var custom = FontFileResolver?.Invoke(style.FontFamily);
         if (!string.IsNullOrEmpty(custom) && File.Exists(custom))
@@ -120,8 +121,8 @@ public sealed class SubtitleLayerRenderer : IDisposable
             }
         }
 
-        var system = SKTypeface.FromFamilyName(style.FontFamily, weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
-                     ?? SKTypeface.FromFamilyName("Microsoft YaHei", weight, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright)
+        var system = SKTypeface.FromFamilyName(style.FontFamily, weight, SKFontStyleWidth.Normal, slant)
+                     ?? SKTypeface.FromFamilyName("Microsoft YaHei", weight, SKFontStyleWidth.Normal, slant)
                      ?? SKTypeface.Default;
 
         return (system, false);
@@ -152,6 +153,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
         _stroke.TextSize = fontPx;
         _stroke.FakeBoldText = fontFromFile && style.Bold;
         _stroke.Typeface = typeface;
+        // 斜体倾斜用 SKFont 模拟（SKPaint 没有 SkewX）
         _stroke.Color = ParseColor(style.OutlineColor);
         _stroke.StrokeWidth = (float)Math.Max(0, style.OutlineWidth * scale);
         _stroke.StrokeJoin = SKStrokeJoin.Round;
@@ -160,6 +162,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
         var marginBottom = (float)(style.MarginBottom * scale);
         // 和 Measure 用同一套留白：宽度正好是一行文字的可用区域，否则长行会被再折一次、画布高度不够
         var maxWidth = _width - (float)(fontPx * OverlayLayout.PadXRatio * 2);
+        using var font = new SKFont(typeface, fontPx) { SkewX = style.Italic ? -0.25f : 0f };
 
         foreach (var cue in cues)
         {
@@ -191,13 +194,13 @@ public sealed class SubtitleLayerRenderer : IDisposable
                     _shadow.TextSize = fontPx;
                     _shadow.FakeBoldText = fontFromFile && style.Bold;
                     _shadow.Typeface = typeface;
-                    _canvas.DrawText(line, x + shadow, y + shadow, _shadow);
+                    _canvas.DrawText(line, x + shadow, y + shadow, font, _shadow);
                 }
 
                 if (_stroke.StrokeWidth > 0)
-                    _canvas.DrawText(line, x, y, _stroke);
+                    _canvas.DrawText(line, x, y, font, _stroke);
 
-                _canvas.DrawText(line, x, y, _fill);
+                _canvas.DrawText(line, x, y, font, _fill);
                 y += lineHeight;
             }
         }

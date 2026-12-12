@@ -52,14 +52,6 @@
                   IsChecked="{Binding State.ExportWithAudio}" ToolTip.Tip="{DynamicResource L.Tip.WithAudio}" />
         <CheckBox Content="{DynamicResource L.Export.RangeOnly}" FontSize="11.5" VerticalAlignment="Center" Padding="6,0,0,0"
                   IsChecked="{Binding State.ExportRangeOnly}" ToolTip.Tip="{DynamicResource L.Tip.RangeOnly}" />
-        <TextBlock Text="{DynamicResource L.Export.Crf}" FontSize="11.5" Foreground="#9BA3B4" VerticalAlignment="Center" Margin="12,0,0,0"
-                   ToolTip.Tip="{DynamicResource L.Tip.Crf}" />
-        <NumericUpDown Width="64" FontSize="11.5" FormatString="0" Increment="1" Minimum="0" Maximum="63"
-                       ShowButtonSpinner="False" VerticalAlignment="Center" Watermark="auto" ToolTip.Tip="{DynamicResource L.Tip.Crf}"
-                       Value="{Binding State.ExportCrf, Mode=TwoWay}" />
-        <TextBlock Text="{DynamicResource L.Export.Bitrate}" FontSize="11.5" Foreground="#9BA3B4" VerticalAlignment="Center" Margin="12,0,0,0" />
-        <TextBox Width="64" FontSize="11.5" VerticalAlignment="Center" Watermark="auto" ToolTip.Tip="{DynamicResource L.Tip.Bitrate}"
-                 Text="{Binding State.ExportBitrate, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" />
         <TextBlock Text="{DynamicResource L.Export.CustomScale}" FontSize="11.5" Foreground="#9BA3B4" VerticalAlignment="Center" Margin="12,0,0,0"
                    IsVisible="{Binding State.IsCustomQuality}" ToolTip.Tip="{DynamicResource L.Tip.CustomScale}" />
         <NumericUpDown Width="82" FontSize="11.5" FormatString="0.00" Increment="0.1" Minimum="0.25" Maximum="4"

@@ -31,6 +31,9 @@ public partial class MainWindow : Window
     /// <summary>托盘菜单里的「关闭」是真的退出，不再被「缩托盘」拦一次。</summary>
     private bool _exitFromTray;
 
+    /// <summary>已经问过「要不要保存」了，重入时不再弹。</summary>
+    private bool _closeConfirmed;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -183,6 +186,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 有没保存的改动：先问一句再关
+        if (!_closeConfirmed && State is { IsProjectDirty: true } dirtyState)
+        {
+            e.Cancel = true;
+            PromptSaveAndClose(dirtyState);
+            return;
+        }
+
         if (State is { } state)
         {
             var maximized = WindowState == WindowState.Maximized;
@@ -200,6 +211,27 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    /// <summary>有未保存改动时问一句：保存 / 不保存 / 取消；选取消就留在窗口里。</summary>
+    private async void PromptSaveAndClose(AppState state)
+    {
+        var choice = await SavePromptWindow.AskAsync(this, state.ProjectName);
+        switch (choice)
+        {
+            case SavePromptChoice.Save:
+                // 存盘失败（比如没权限）就别关了，让用户看到错误提示
+                if (!state.SaveProject())
+                    return;
+                break;
+            case SavePromptChoice.DontSave:
+                break;
+            default:
+                return;
+        }
+
+        _closeConfirmed = true;
+        Close();
     }
 
     /// <summary>缩到托盘：任务继续在后台跑，托盘右键可回到窗口或退出。</summary>

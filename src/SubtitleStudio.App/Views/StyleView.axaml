@@ -24,6 +24,9 @@
 
       <Border Width="1" Background="#2A2A31" Margin="0,4" />
 
+      <CheckBox Content="{DynamicResource L.Style.Italic}" IsChecked="{Binding Italic}" Foreground="#C7D0E0" FontSize="12"
+                VerticalAlignment="Center" Height="28" />
+
       <CheckBox Content="{DynamicResource L.Style.Bold}" IsChecked="{Binding Bold}" Foreground="#C7D0E0" FontSize="12"
                 VerticalAlignment="Center" Height="28" />
 

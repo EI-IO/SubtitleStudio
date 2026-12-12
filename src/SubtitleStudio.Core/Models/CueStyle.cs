@@ -6,8 +6,9 @@ public sealed class CueStyle
     public const double BaseHeight = 1080d;
 
     public string FontFamily { get; set; } = "Microsoft YaHei";
-    public double FontSize { get; set; } = 64d;
-    public bool Bold { get; set; } = true;
+    public double FontSize { get; set; } = 32d;
+    public bool Bold { get; set; }
+    public bool Italic { get; set; }
     public string PrimaryColor { get; set; } = "#FFFFFFFF";
     public string OutlineColor { get; set; } = "#FF000000";
     public double OutlineWidth { get; set; } = 3d;

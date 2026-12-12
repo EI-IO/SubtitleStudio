@@ -102,8 +102,6 @@ public sealed partial class AppState
                 {
                     RenderScale = layout.Scale,
                     CenterVertically = true,
-                    Crf = ExportCrf,
-                    Bitrate = ExportBitrate,
                     Preset = SelectedPreset?.Value,
                     AudioSource = audioSource,
                     AudioStart = windowStart,

@@ -522,12 +522,6 @@ public sealed partial class AppState : ObservableObject
     /// <summary>自定义清晰度的字号倍率（Quality 选「自定义」时才生效）。</summary>
     [ObservableProperty] private double _customScale = 1.5;
 
-    /// <summary>编码 CRF；null 表示用默认值（VP9 30 / x264 20）。</summary>
-    [ObservableProperty] private int? _exportCrf;
-
-    /// <summary>目标码率或码率上限，例如 8M；空表示纯 CRF。</summary>
-    [ObservableProperty] private string _exportBitrate = string.Empty;
-
     /// <summary>导出视频时把素材原音轨一起混进去（素材没有音轨时这项不可用）。</summary>
     [ObservableProperty] private bool _exportWithAudio;
 
@@ -646,8 +640,6 @@ public sealed partial class AppState : ObservableObject
     {
         Quality = QualityOptions[Math.Clamp(Settings.ExportQualityLevel, 0, QualityOptions.Count - 1)];
         CustomScale = Math.Clamp(Settings.ExportCustomScale, 0.25, 4);
-        ExportCrf = Settings.ExportCrf is { } crf ? Math.Clamp(crf, 0, 63) : null;
-        ExportBitrate = Settings.ExportBitrate ?? string.Empty;
         SelectedPreset = PresetOptions.FirstOrDefault(p => p.Value == Settings.ExportPreset) ?? PresetOptions[3];
         ExportWithAudio = Settings.ExportWithAudio;
     }
@@ -667,8 +659,6 @@ public sealed partial class AppState : ObservableObject
 
         Settings.ExportQualityLevel = level;
         Settings.ExportCustomScale = Math.Clamp(CustomScale, 0.25, 4);
-        Settings.ExportCrf = ExportCrf is { } crf ? Math.Clamp(crf, 0, 63) : null;
-        Settings.ExportBitrate = ExportBitrate?.Trim() ?? string.Empty;
         Settings.ExportPreset = SelectedPreset?.Value ?? string.Empty;
         Settings.ExportWithAudio = ExportWithAudio;
         SaveSettings();

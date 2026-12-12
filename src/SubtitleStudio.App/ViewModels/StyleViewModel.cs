@@ -48,8 +48,9 @@ public sealed partial class StyleViewModel : Tool
     public Func<Task<string?>>? PickFontFile { get; set; }
 
     [ObservableProperty] private string _selectedFont = "Microsoft YaHei";
-    [ObservableProperty] private double _fontSize = 64;
-    [ObservableProperty] private bool _bold = true;
+    [ObservableProperty] private double _fontSize = 32;
+    [ObservableProperty] private bool _bold;
+    [ObservableProperty] private bool _italic;
     [ObservableProperty] private Color _primaryColor = Colors.White;
     [ObservableProperty] private Color _outlineColor = Colors.Black;
     [ObservableProperty] private double _outlineWidth = 3;
@@ -64,6 +65,7 @@ public sealed partial class StyleViewModel : Tool
         SelectedFont = style.FontFamily;
         FontSize = style.FontSize;
         Bold = style.Bold;
+        Italic = style.Italic;
         PrimaryColor = SubtitleLayerRenderer.ParseColor(style.PrimaryColor).ToAvalonia();
         OutlineColor = SubtitleLayerRenderer.ParseColor(style.OutlineColor).ToAvalonia();
         OutlineWidth = style.OutlineWidth;
@@ -152,6 +154,8 @@ public sealed partial class StyleViewModel : Tool
 
     partial void OnBoldChanged(bool value) => Apply(style => style.Bold = value);
 
+    partial void OnItalicChanged(bool value) => Apply(style => style.Italic = value);
+
     partial void OnOutlineWidthChanged(double value) => Apply(style => style.OutlineWidth = Math.Clamp(value, 0, 20));
 
     partial void OnMarginBottomChanged(double value) => Apply(style => style.MarginBottom = Math.Clamp(value, 0, 600));
@@ -209,6 +213,7 @@ public sealed partial class StyleViewModel : Tool
 
         mutate(_state.Style);
         _state.InvalidateStyle();
+        _state.MarkDirty();
     }
 
     public static string ToHex(Color color) => $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
