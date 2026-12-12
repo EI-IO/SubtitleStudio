@@ -33,6 +33,12 @@ public sealed partial class AppState
         if (Media is null || IsBusy)
             return;
 
+        if (!File.Exists(Media.Path))
+        {
+            Status = Loc.T("Status.NoPlayableMedia");
+            return;
+        }
+
         // 只跑勾选的音轨：多轨素材里经常有背景音乐轨，识别它们纯属浪费时间
         var tracks = Tracks.Where(t => t.ExportEnabled).ToList();
         if (tracks.Count == 0)

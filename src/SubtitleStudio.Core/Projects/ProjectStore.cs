@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SubtitleStudio.Core.Models;
 
 namespace SubtitleStudio.Core.Projects;
 
@@ -65,9 +66,19 @@ public static class ProjectStore
         try
         {
             var path = PathOf(id);
-            return File.Exists(path)
-                ? JsonSerializer.Deserialize<ProjectDocument>(File.ReadAllText(path), Options)
-                : null;
+            if (!File.Exists(path))
+                return null;
+
+            var document = JsonSerializer.Deserialize<ProjectDocument>(File.ReadAllText(path), Options);
+            if (document is null)
+                return null;
+
+            // 手改过的工程可能缺 Tracks / Cues：补成空列表，别让打开时抛 NullReferenceException
+            document.Tracks ??= new List<ProjectTrack>();
+            foreach (var track in document.Tracks)
+                track.Cues ??= new List<SubtitleCue>();
+
+            return document;
         }
         catch (Exception)
         {
@@ -81,7 +92,11 @@ public static class ProjectStore
         Directory.CreateDirectory(Root);
         var key = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id;
         document.SavedAt = DateTime.Now;
-        File.WriteAllText(PathOf(key), JsonSerializer.Serialize(document, Options));
+        // 先写临时文件再改名：写到一半中断也不会留下半截 .ssproj
+        var path = PathOf(key);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(document, Options));
+        File.Move(temp, path, overwrite: true);
         return key;
     }
 

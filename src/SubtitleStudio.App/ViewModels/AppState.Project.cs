@@ -94,6 +94,7 @@ public sealed partial class AppState
 
         var hasMedia = false;
         var mediaMissing = false;
+        var noAudio = false;
         if (!string.IsNullOrWhiteSpace(document.MediaPath))
         {
             if (File.Exists(document.MediaPath))
@@ -108,7 +109,19 @@ public sealed partial class AppState
                 }
 
                 hasMedia = Tracks.Count > 0;
-                mediaMissing = !hasMedia;
+                if (!hasMedia)
+                {
+                    // 文件在、但探测不到音轨：只要还有画面就留着画面，别当成素材丢失
+                    if (Media is { HasVideo: true } probed)
+                    {
+                        noAudio = true;
+                        OpenWithoutAudio(document, probed, mediaMissing: false);
+                    }
+                    else
+                    {
+                        mediaMissing = true;
+                    }
+                }
             }
             else
             {
@@ -116,112 +129,102 @@ public sealed partial class AppState
                 mediaMissing = true;
             }
 
-            // 素材没了也别把字幕丢掉：用等长无声音轨顶住，照样能改、能导出字幕
-            if (!hasMedia)
-                OpenAsSilent(document, mediaMissing: true);
+            if (!hasMedia && !noAudio)
+                OpenWithoutAudio(document, keepMedia: null, mediaMissing: mediaMissing);
         }
         else
         {
-            // 还没选素材的工程：只把字幕轨道搭出来，不提示「素材缺失」
-            OpenAsSilent(document, mediaMissing: false);
+            // 还没选素材的工程：不摆假时间轴，也不提示素材缺失
+            OpenWithoutAudio(document, keepMedia: null, mediaMissing: false);
         }
 
         ApplyProjectTracks(document);
         IsProjectDirty = false;
         Status = mediaMissing
             ? Loc.T("Project.OpenedSilent", ProjectName)
-            : Loc.T("Project.Opened", ProjectName);
+            : noAudio
+                ? Loc.T("Project.OpenedNoAudio", ProjectName)
+                : Loc.T("Project.Opened", ProjectName);
         return true;
     }
 
-    /// <summary>素材找不到时：按工程里的音轨号建轨，音频换成等长静音，字幕照旧回填。</summary>
-    private void OpenAsSilent(ProjectDocument document, bool mediaMissing)
+    /// <summary>
+    /// 没有可用音轨时搭一套空壳音轨：不生成静音数据、不写盘，只是让字幕有地方待。
+    /// keepMedia 有值（有画面没音轨）就保留画面；mediaMissing 为真则按工程记录的时长摆出时间轴。
+    /// </summary>
+    private void OpenWithoutAudio(ProjectDocument document, MediaInfo? keepMedia, bool mediaMissing)
     {
         ResetPlayback();
         ResetTracks();
 
-        var cuesEnd = document.Tracks
-            .SelectMany(track => track.Cues)
-            .Select(cue => cue.End)
-            .DefaultIfEmpty(0)
-            .Max();
-        // 优先用工程里记的素材时长（原视频多长就补多长）；老工程没记过才按字幕推
-        var duration = document.DurationSeconds > 0
-            ? document.DurationSeconds
-            : Math.Max(30, cuesEnd + 5);
-
-        var ordinals = document.Tracks.Select(track => track.Ordinal).Distinct().OrderBy(n => n).ToList();
+        var source = document.Tracks ?? new List<ProjectTrack>();
+        var ordinals = source.Select(track => track.Ordinal).Distinct().OrderBy(number => number).ToList();
         if (ordinals.Count == 0)
             ordinals.Add(1);
 
-        var info = new MediaInfo(document.MediaPath, duration, 0, 0, 30, false, 0)
+        var status = mediaMissing ? Loc.T("Project.SilentAudio") : Loc.T("Project.NoAudioTrack");
+
+        if (keepMedia is not null)
         {
-            AudioStreams = ordinals
-                .Select(ordinal => new AudioStreamInfo(0, ordinal, "silent", 1, null, null))
-                .ToList()
-        };
+            // 有画面没音轨：画面照常显示，音轨只是空壳
+            Media = keepMedia;
+            FitZoom();
+            SchedulePreview();
+            BuildTracks(keepMedia);
+        }
+        else if (mediaMissing)
+        {
+            // 素材丢了：按工程记下的时长摆出时间轴，音轨是空壳，不写静音文件
+            var duration = document.DurationSeconds > 0 ? document.DurationSeconds : CueSpan(source);
+            Media = new MediaInfo(document.MediaPath, duration, 0, 0, 30, false, 0)
+            {
+                AudioStreams = ordinals.Select(number => new AudioStreamInfo(0, number, "silent", 1, null, null)).ToList()
+            };
+            FitZoom();
+            SchedulePreview();
+            BuildTracks(Media);
+        }
+        else
+        {
+            // 空工程：没有素材就不摆时间轴，只把空壳音轨放进列表，字幕还能编辑
+            Media = null;
+            foreach (var number in ordinals)
+                Tracks.Add(new TrackItem(new AudioStreamInfo(0, number, "silent", 1, null, null)));
+        }
 
-        Media = info;
-        FitZoom();
-        SchedulePreview();
-        BuildTracks(info);
-        SelectedTrack = Tracks[0];
+        SelectedTrack = Tracks.Count > 0 ? Tracks[0] : null;
         HasRecognized = false;
-
         foreach (var track in Tracks)
         {
-            try
-            {
-                var wav = TempWorkspace.CreateFilePath(document.MediaPath, ".wav");
-                WriteSilence(wav, duration);
-                track.AudioPath = wav;
-                track.AudioDenoised = false;
-                if (mediaMissing)
-                    track.Status = Loc.T("Project.SilentAudio");
-            }
-            catch
-            {
-                // 连临时目录都建不出来就只留空音轨，字幕照样在
-            }
+            track.AudioPath = null;
+            track.AudioDenoised = false;
+            track.Status = status;
         }
     }
 
-    /// <summary>写一个 8kHz 单声道 16bit 的静音 wav（和素材等长，识别和播放都能当普通音轨用）。</summary>
-    private static void WriteSilence(string path, double seconds)
+    /// <summary>工程没记素材时长时，按字幕末尾推一个够用的长度。</summary>
+    private static double CueSpan(List<ProjectTrack> tracks)
     {
-        const int rate = 8000;
-        var samples = (long)Math.Clamp(seconds * rate, rate, (double)rate * 3600 * 4);
-        var dataSize = (int)(samples * 2);
-
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        using var writer = new BinaryWriter(stream);
-        writer.Write("RIFF"u8);
-        writer.Write(36 + dataSize);
-        writer.Write("WAVE"u8);
-        writer.Write("fmt "u8);
-        writer.Write(16);
-        writer.Write((short)1);
-        writer.Write((short)1);
-        writer.Write(rate);
-        writer.Write(rate * 2);
-        writer.Write((short)2);
-        writer.Write((short)16);
-        writer.Write("data"u8);
-        writer.Write(dataSize);
-        writer.Write(new byte[dataSize]);
+        var end = tracks
+            .SelectMany(track => track.Cues ?? new List<SubtitleCue>())
+            .Select(cue => cue.End)
+            .DefaultIfEmpty(0)
+            .Max();
+        return Math.Max(30, end + 5);
     }
 
     /// <summary>把工程里的字幕放回对应音轨（按音轨序号对应）。</summary>
     private void ApplyProjectTracks(ProjectDocument document)
     {
+        var source = document.Tracks ?? new List<ProjectTrack>();
         foreach (var track in Tracks)
         {
-            var saved = document.Tracks.FirstOrDefault(item => item.Ordinal == track.Number);
+            var saved = source.FirstOrDefault(item => item.Ordinal == track.Number);
             if (saved is null)
                 continue;
 
             track.Cues.Clear();
-            foreach (var cue in saved.Cues)
+            foreach (var cue in saved.Cues ?? new List<SubtitleCue>())
                 track.Cues.Add(NewCue(cue));
         }
 

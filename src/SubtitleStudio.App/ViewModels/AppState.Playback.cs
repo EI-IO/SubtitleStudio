@@ -67,6 +67,12 @@ public sealed partial class AppState
         if (Media is null)
             return;
 
+        if (!File.Exists(Media.Path))
+        {
+            Status = Loc.T("Status.NoPlayableMedia");
+            return;
+        }
+
         CancellationTokenSource? prepareCts = null;
 
         try

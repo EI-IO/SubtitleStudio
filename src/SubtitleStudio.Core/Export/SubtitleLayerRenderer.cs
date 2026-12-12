@@ -145,13 +145,10 @@ public sealed class SubtitleLayerRenderer : IDisposable
         var typeface = ResolveTypeface(style, out var fontFromFile);
 
         _fill.TextSize = fontPx;
-        // 文件字体不支持独立的粗体字形，用仿粗体补上
-        _fill.FakeBoldText = fontFromFile && style.Bold;
         _fill.Typeface = typeface;
         _fill.Color = ParseColor(style.PrimaryColor);
 
         _stroke.TextSize = fontPx;
-        _stroke.FakeBoldText = fontFromFile && style.Bold;
         _stroke.Typeface = typeface;
         // 斜体倾斜用 SKFont 模拟（SKPaint 没有 SkewX）
         _stroke.Color = ParseColor(style.OutlineColor);
@@ -162,7 +159,14 @@ public sealed class SubtitleLayerRenderer : IDisposable
         var marginBottom = (float)(style.MarginBottom * scale);
         // 和 Measure 用同一套留白：宽度正好是一行文字的可用区域，否则长行会被再折一次、画布高度不够
         var maxWidth = _width - (float)(fontPx * OverlayLayout.PadXRatio * 2);
-        using var font = new SKFont(typeface, fontPx) { SkewX = style.Italic ? -0.25f : 0f };
+        // 文件字体没有粗体字形：DrawText(text, x, y, font, paint) 只认 SKFont.Embolden，
+        // paint 上的 FakeBoldText 对新的重载无效；系统选到的真斜体不再叠 SkewX，只有直立字形才用倾斜模拟
+        var needsSkew = style.Italic && typeface.FontStyle.Slant == SKFontStyleSlant.Upright;
+        using var font = new SKFont(typeface, fontPx)
+        {
+            Embolden = style.Bold && fontFromFile,
+            SkewX = needsSkew ? -0.25f : 0f
+        };
 
         foreach (var cue in cues)
         {
@@ -192,7 +196,6 @@ public sealed class SubtitleLayerRenderer : IDisposable
                 if (shadow > 0)
                 {
                     _shadow.TextSize = fontPx;
-                    _shadow.FakeBoldText = fontFromFile && style.Bold;
                     _shadow.Typeface = typeface;
                     _canvas.DrawText(line, x + shadow, y + shadow, font, _shadow);
                 }
