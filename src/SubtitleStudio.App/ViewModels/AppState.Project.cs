@@ -67,7 +67,8 @@ public sealed partial class AppState
     /// </summary>
     private async Task<bool> WaitForIdleAsync()
     {
-        if (IsExporting)
+        // 单轨音频导出只挂在轨道上（track.AudioProgress），不会置 IsExporting，也要算后台任务
+        if (IsExporting || Tracks.Any(t => t.IsExportingAudio))
         {
             Status = Loc.T("Project.Busy");
             return false;
@@ -113,6 +114,7 @@ public sealed partial class AppState
         ProjectId = id;
         ProjectName = name;
         IsProjectDirty = false;
+        ClearError();
 
         // 从管理器切过来时上一个工程的东西必须清干净，否则新工程会接着用前一个的素材和字幕
         ResetPlayback();
@@ -137,6 +139,7 @@ public sealed partial class AppState
         if (!await WaitForIdleAsync())
             return false;
 
+        ClearError();
         var document = ProjectStore.Load(id);
         if (document is null)
         {

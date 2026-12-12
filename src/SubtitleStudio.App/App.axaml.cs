@@ -123,7 +123,9 @@ public partial class App : Application
                     if (!switched)
                     {
                         // 后台任务没停下来：退回管理器，并把这句原因带到管理器上显示
-                        ProjectManagerWindow.PendingNotice = state.Status;
+                        // 读工程失败这类是 ReportError（只写 Error 不写 Status），优先把真正的错误带过去，
+                        // 否则管理器顶部会显示上一次的「就绪 / 已保存」，用户看不到原因
+                        ProjectManagerWindow.PendingNotice = string.IsNullOrWhiteSpace(state.ErrorText) ? state.Status : state.ErrorText;
                         returnWaiter = null;
                         window.Hide();
                         continue;
