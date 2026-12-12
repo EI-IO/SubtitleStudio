@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using SubtitleStudio.App.Services;
 using SubtitleStudio.Core.Projects;
 
@@ -18,8 +19,8 @@ public enum ProjectManagerAction
 public sealed record ProjectManagerResult(ProjectManagerAction Action, string? Id, string? Name);
 
 /// <summary>
-/// 项目管理器：列出本机保存过的工程，可以新建、打开、重命名、删除。
-/// 启动时自动弹出；直接关掉窗口就退出软件。
+/// 项目管理器：列出本机保存过的工程。双击打开，右键重命名 / 删除，
+/// 列表里的「新建项目」按钮直接新建。启动时自动弹出；直接关掉窗口就退出软件。
 /// </summary>
 public partial class ProjectManagerWindow : Window
 {
@@ -56,22 +57,22 @@ public partial class ProjectManagerWindow : Window
         var entries = ProjectStore.List();
         ProjectList.ItemsSource = entries;
         EmptyHint.IsVisible = entries.Count == 0;
-        UpdateButtons();
     }
 
-    private void UpdateButtons()
+    /// <summary>右键先把指针下的工程选中，再弹出菜单。</summary>
+    private void OnListPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        var has = Selected is not null;
-        OpenButton.IsEnabled = has;
-        RenameButton.IsEnabled = has;
-        DeleteButton.IsEnabled = has;
-    }
+        if (!e.GetCurrentPoint(ProjectList).Properties.IsRightButtonPressed)
+            return;
 
-    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateButtons();
+        if (e.Source is Control source &&
+            source.FindAncestorOfType<ListBoxItem>() is { } item)
+        {
+            ProjectList.SelectedItem = item.DataContext;
+        }
+    }
 
     private void OnListDoubleTapped(object? sender, TappedEventArgs e) => OpenSelected();
-
-    private void OnOpenClick(object? sender, RoutedEventArgs e) => OpenSelected();
 
     private void OpenSelected()
     {
@@ -79,7 +80,7 @@ public partial class ProjectManagerWindow : Window
             Finish(new ProjectManagerResult(ProjectManagerAction.Open, entry.Id, entry.Name));
     }
 
-    private async void OnNewClick(object? sender, RoutedEventArgs e)
+    private async void OnNewItemClick(object? sender, RoutedEventArgs e)
     {
         var name = await NamePromptWindow.AskAsync(this, Loc.T("Project.New"), Loc.T("Project.Name"), Loc.T("Project.Untitled"));
         if (string.IsNullOrWhiteSpace(name))
@@ -90,7 +91,7 @@ public partial class ProjectManagerWindow : Window
         Finish(new ProjectManagerResult(ProjectManagerAction.New, id, document.Name));
     }
 
-    private async void OnRenameClick(object? sender, RoutedEventArgs e)
+    private async void OnMenuRename(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } entry)
             return;
@@ -108,7 +109,7 @@ public partial class ProjectManagerWindow : Window
         Reload();
     }
 
-    private async void OnDeleteClick(object? sender, RoutedEventArgs e)
+    private async void OnMenuDelete(object? sender, RoutedEventArgs e)
     {
         if (Selected is not { } entry)
             return;
@@ -121,6 +122,4 @@ public partial class ProjectManagerWindow : Window
         ProjectStore.Delete(entry.Id);
         Reload();
     }
-
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Finish(null);
 }
