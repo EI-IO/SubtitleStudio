@@ -102,7 +102,6 @@ public partial class App : Application
                     returnWaiter = waiter;
 
                     // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
-                    window.ResumeFromManager();
                     window.Show();
                     window.Activate();
 

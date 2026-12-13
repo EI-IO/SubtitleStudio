@@ -256,6 +256,8 @@ public static class OverlayVideoExporter
         catch (OperationCanceledException)
         {
             FfmpegTools.TryKill(process);
+            // 取消时别把写到一半的 mp4 留在导出目录里
+            TryDelete(request.OutputPath);
             throw;
         }
         catch (Exception ex)

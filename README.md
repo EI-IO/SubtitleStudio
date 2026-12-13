@@ -41,7 +41,7 @@ A project remembers the media path, the subtitles of every audio track and the s
 - If the media file is gone the project still opens: you get a warning, the subtitles stay, and the tracks show up as silent tracks (no audio file is generated) (relink the media before saving).
 
 - **New**: press **New project** at the bottom of the list, type a name and confirm to enter the project right away; it is saved immediately and every later save writes to the same file.
-- **Saving**: once subtitles or the style have changed, closing the window (including **Quit** from the tray menu) asks **Save / Don't save / Cancel**; Cancel keeps the window open, while the other two close the editor and go back to the project manager so you can pick another project.
+- **Saving**: with media loaded and subtitles or the style changed, closing the window asks **Save / Don't save / Cancel**; an empty project (no media yet) skips the prompt and goes straight back to the project manager. Cancel keeps the window open, while the other two close the editor and go back to the project manager so you can pick another project.
 - Starting the app with a file argument (for example *Open with* in Explorer) skips the project manager and edits that file directly; closing the window then quits the app.
 - Opening another project while a recognition or export is still running asks the running task to stop and then switches; if an export cannot be stopped in time you are sent back to the project manager with a “still busy” notice, and the previous project stays untouched.
 
@@ -172,7 +172,7 @@ Choose **Export** in the preview panel:
 
 While a recognition, export or import is running, closing the window does not quit: it minimizes to the tray and keeps working. The tray menu offers **Open file**, **Start recognition** and **Close**; clicking the tray icon brings the window back.
 
-To quit immediately use **Close** in the tray menu — it stops recognition and playback, deletes the cached track audio and exits, leaving no background work or temp files behind.
+To stop right away use **Close** in the tray menu — it does not wait for the task: it aborts recognition, preparation, export and playback, deletes the temporary track audio and half-written files, and returns to the project manager. Closing the project manager is what actually quits the app.
 
 ## Settings
 

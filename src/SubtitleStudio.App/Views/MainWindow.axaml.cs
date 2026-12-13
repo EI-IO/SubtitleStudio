@@ -29,8 +29,6 @@ public partial class MainWindow : Window
     private TrayIcon? _tray;
 
     /// <summary>托盘菜单里的「关闭」是真的退出，不再被「缩托盘」拦一次。</summary>
-    private bool _exitFromTray;
-
     /// <summary>已经问过「要不要保存」了，重入时不再弹。</summary>
     private bool _closeConfirmed;
 
@@ -206,9 +204,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        // 有素材并且正在忙（载入/识别/导出/解码）时不退出，缩到托盘继续跑，
-        // 免得用户手滑关窗把跑了一半的识别白扔。托盘菜单里的「关闭」才问保存。
-        if (!_exitFromTray && State is { Media: not null, IsBusy: true })
+        // 有任务在跑（载入/识别/预抽/导出/单轨音频）时不退出，缩到托盘继续跑，
+        // 免得用户手滑关窗把跑了一半的活白扔；托盘右键「关闭」才会立刻停任务并回管理器
+        if (State is { HasRunningTasks: true })
         {
             e.Cancel = true;
             MinimizeToTray();
@@ -237,7 +235,8 @@ public partial class MainWindow : Window
         _prompting = true;
         try
         {
-            if (State is { IsProjectDirty: true } state)
+            // 空工程（还没导入素材）不弹保存：直接回管理器；有素材且改过才问
+            if (State is { IsProjectDirty: true, Media: not null } state)
             {
                 var choice = await SavePromptWindow.AskAsync(this, state.ProjectName);
                 switch (choice)
@@ -254,7 +253,9 @@ public partial class MainWindow : Window
                 }
             }
 
-            _exitFromTray = false;
+            // 回管理器前先把预览声音停掉：窗口藏起来后音频设备还在放，看起来像软件没关
+            State?.StopPlayback();
+
             Hide();
             ReturnToManager?.Invoke(this, EventArgs.Empty);
         }
@@ -263,9 +264,6 @@ public partial class MainWindow : Window
             _prompting = false;
         }
     }
-
-    /// <summary>从项目管理器回来：清掉上一轮「从托盘退出」的状态。</summary>
-    public void ResumeFromManager() => _exitFromTray = false;
 
     /// <summary>真正退出：下一次 Close 不再被拦，也不再回项目管理器。</summary>
     public void AllowCloseNow() => _closeConfirmed = true;
@@ -292,15 +290,26 @@ public partial class MainWindow : Window
             tray.IsVisible = false;
     }
 
-    /// <summary>托盘菜单「关闭」：这次是真的退出。</summary>
+    /// <summary>托盘菜单「关闭」：立刻停掉所有后台任务、清掉临时缓存，然后回项目管理器。</summary>
     private void ExitFromTray()
     {
-        _exitFromTray = true;
-
         if (_tray is { } tray)
             tray.IsVisible = false;
 
-        Close();
+        if (State is { } state)
+        {
+            // 这里不等任务优雅收尾：取消后 ffmpeg 被杀掉，临时音轨和半成品文件马上删掉
+            state.AbortRunningTasks();
+
+            var maximized = WindowState == WindowState.Maximized;
+            var pos = maximized ? _lastNormalPos ?? Position : Position;
+            var size = maximized ? _lastNormalSize ?? new Size(Width, Height) : new Size(Width, Height);
+            state.SaveWindowPlacement(pos.X, pos.Y, size.Width, size.Height, maximized);
+            Docking.DockLayoutStore.Save(state.Layout);
+        }
+
+        Hide();
+        ReturnToManager?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>建托盘图标（只建一次）；图标沿用窗口的那张 png，取不到也不影响使用。</summary>

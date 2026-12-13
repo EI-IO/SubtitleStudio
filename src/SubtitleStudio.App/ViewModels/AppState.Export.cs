@@ -11,6 +11,12 @@ public sealed partial class AppState
 {
     private static string? _lastExportDir;
 
+    /// <summary>整批叠加视频导出用；托盘退出时取消它，ffmpeg 被杀掉，半成品也删掉。</summary>
+    private CancellationTokenSource? _exportCts;
+
+    /// <summary>单条音轨导出用；同样能在托盘退出时立刻取消。</summary>
+    private CancellationTokenSource? _trackAudioCts;
+
     /// <summary>勾选了「导出」且真的识别出字幕的音轨。</summary>
     private List<TrackItem> ExportTargets() =>
         Tracks.Where(t => t.ExportEnabled && t.Cues.Count > 0).ToList();
@@ -46,6 +52,9 @@ public sealed partial class AppState
         var windows = ExportWindows();
         var perTrackFolders = ExportRangeOnly && Regions.Count > 0;
         var written = new List<string>();
+
+        var cts = new CancellationTokenSource();
+        _exportCts = cts;
 
         try
         {
@@ -113,7 +122,7 @@ public sealed partial class AppState
                     AudioOrdinal = Math.Max(0, track.Number - 1)
                 };
 
-                await OverlayVideoExporter.ExportAsync(request, progress);
+                await OverlayVideoExporter.ExportAsync(request, progress, cts.Token);
                 written.Add(perTrackFolders
                     ? $"{track.Number}/{Path.GetFileName(output)}"
                     : Path.GetFileName(output));
@@ -127,6 +136,12 @@ public sealed partial class AppState
                     ? Loc.T("Export.SavedOne", Path.Combine(dir, written[0]))
                     : Loc.T("Export.SavedMany", written.Count, string.Join(", ", written));
         }
+        catch (OperationCanceledException)
+        {
+            // 托盘退出/停任务打断：不再报错，半成品已在取消时删掉
+            Status = Loc.T("Export.Cancelled");
+            ExportText = string.Empty;
+        }
         catch (Exception ex)
         {
             Status = Loc.T("Export.Failed", ex.Message);
@@ -136,6 +151,9 @@ public sealed partial class AppState
         finally
         {
             IsExporting = false;
+            if (ReferenceEquals(_exportCts, cts))
+                _exportCts = null;
+            cts.Dispose();
         }
     }
 
@@ -236,6 +254,9 @@ public sealed partial class AppState
         var name = ExportStem() + (Tracks.Count > 1 ? $"-t{track.Number}" : string.Empty) + ext;
         var output = Path.Combine(dir, name);
 
+        var cts = new CancellationTokenSource();
+        _trackAudioCts = cts;
+
         try
         {
             track.AudioProgress = 0;
@@ -255,11 +276,17 @@ public sealed partial class AppState
             });
 
             await AudioExporter.ExportTrackAsync(Media.Path, output, track.Info.Index,
-                Math.Max(0.5, Duration), progress);
+                Math.Max(0.5, Duration), progress, cts.Token);
 
             track.AudioProgress = -1;
             track.Status = Loc.T("Track.AudioExported");
             Status = Loc.T("Export.AudioSaved", track.LabelShort, output);
+        }
+        catch (OperationCanceledException)
+        {
+            track.AudioProgress = -1;
+            track.Status = Loc.T("Track.AudioExportCancelled");
+            Status = Loc.T("Export.Cancelled");
         }
         catch (Exception ex)
         {
@@ -268,6 +295,30 @@ public sealed partial class AppState
             Status = Loc.T("Export.AudioFailed", track.LabelShort, ex.Message);
             ReportError(Loc.T("Export.AudioFailed", track.LabelShort, ex.Message));
         }
+        finally
+        {
+            if (ReferenceEquals(_trackAudioCts, cts))
+                _trackAudioCts = null;
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>托盘退出：立刻停掉所有后台任务，并清掉中断留下的临时缓存。</summary>
+    public void AbortRunningTasks()
+    {
+        CancelRecognition();
+        _exportCts?.Cancel();
+        _trackAudioCts?.Cancel();
+
+        foreach (var track in Tracks)
+        {
+            if (track.IsExportingAudio)
+                track.AudioProgress = -1;
+        }
+
+        StopPlayback();
+        // 预抽的 wav 也在这里删（内部会取消 _audioCts）
+        CleanupTemporaryAudio();
     }
 
     /// <summary>导出用的时间窗口列表（秒）。没开区域导出就整段素材；开了就按时间顺序返回各区域。</summary>

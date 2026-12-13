@@ -21,6 +21,9 @@ public sealed partial class AppState
     /// <summary>忙（识别/载入）或者正在预抽音轨——两种情况都要显示进度圆环。</summary>
     public bool IsWorking => IsBusy || IsPreparingAudio;
 
+    /// <summary>有任何后台任务在跑（载入/识别/预抽/整批导出/单轨音频导出）：关窗时缩托盘而不是退。</summary>
+    public bool HasRunningTasks => IsWorking || IsExporting || Tracks.Any(t => t.IsExportingAudio);
+
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsWorking));
 
     partial void OnIsPreparingAudioChanged(bool value) => OnPropertyChanged(nameof(IsWorking));
