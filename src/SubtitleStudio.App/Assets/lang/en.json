@@ -367,7 +367,6 @@
     "Project.MediaFailed": "Could not load the media: {0}",
     "Project.MediaMissing": "The project's media file is missing: {0}",
     "Project.NewItem": "New project",
-    "Project.NewItemHint": "Create a new project",
     "Project.Name": "Project name",
     "Project.New": "New",
     "Project.Open": "Open",

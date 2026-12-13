@@ -21,11 +21,7 @@
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                 Background="Transparent" BorderBrush="#3C424F" BorderThickness="1" CornerRadius="4"
                 Padding="10,7" Click="OnNewItemClick">
-          <StackPanel Spacing="3">
-            <TextBlock Text="{DynamicResource L.Project.NewItem}" FontSize="14" />
-            <TextBlock Text="{DynamicResource L.Project.NewItemHint}" FontSize="11.5"
-                       Foreground="#8A93A5" />
-          </StackPanel>
+          <TextBlock Text="{DynamicResource L.Project.NewItem}" FontSize="14" />
         </Button>
 
         <Grid>

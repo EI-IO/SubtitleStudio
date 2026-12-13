@@ -367,7 +367,6 @@
     "Project.MediaFailed": "载入素材失败：{0}",
     "Project.MediaMissing": "找不到工程的素材文件：{0}",
     "Project.NewItem": "新建项目",
-    "Project.NewItemHint": "创建一个新的工程",
     "Project.Name": "工程名",
     "Project.New": "新建",
     "Project.Open": "打开",
