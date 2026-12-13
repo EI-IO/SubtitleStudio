@@ -514,6 +514,8 @@ public partial class SettingsWindow : Window
             slot.Host.IsVisible = false;
             slot.Text.Text = string.Empty;
             slot.Bar.Value = 0;
+            // 进度条只在真正下载时出现；下完/失败后只留一行结果文字
+            slot.Bar.IsVisible = false;
         }
 
         // 瞬时提示（已删除 / 正在停止…）要留到下一次真实动作，别在同一帧就被清掉
@@ -528,6 +530,7 @@ public partial class SettingsWindow : Window
             if (_modelStatus.TryGetValue(running.Model.FileName, out var slot))
             {
                 slot.Host.IsVisible = true;
+                slot.Bar.IsVisible = true;
                 slot.Bar.Value = running.Fraction;
                 slot.Text.Text = running.Total > 0
                     ? Loc.T("Settings.Model.Progress", running.Model.Display, running.Source,
@@ -549,7 +552,8 @@ public partial class SettingsWindow : Window
             return;
 
         done.Host.IsVisible = true;
-        done.Bar.Value = last.Succeeded ? 1 : 0;
+        done.Bar.IsVisible = false;
+        done.Bar.Value = 0;
         done.Text.Text = last.Succeeded
             ? Loc.T("Settings.Model.Downloaded", last.Model.Display, last.Model.SizeLabel)
             : Loc.T("Settings.Model.StatusLine", last.Model.Display, last.Error);
