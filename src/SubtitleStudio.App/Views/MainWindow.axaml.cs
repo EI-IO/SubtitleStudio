@@ -290,16 +290,17 @@ public partial class MainWindow : Window
             tray.IsVisible = false;
     }
 
-    /// <summary>托盘菜单「关闭」：立刻停掉所有后台任务、清掉临时缓存，然后回项目管理器。</summary>
-    private void ExitFromTray()
+    /// <summary>托盘菜单「关闭」：取消所有后台任务、稍后清掉临时缓存，然后回项目管理器。</summary>
+    private async void ExitFromTray()
     {
         if (_tray is { } tray)
             tray.IsVisible = false;
 
+        var cleanup = Task.CompletedTask;
         if (State is { } state)
         {
-            // 这里不等任务优雅收尾：取消后 ffmpeg 被杀掉，临时音轨和半成品文件马上删掉
-            state.AbortRunningTasks();
+            // 取消是同步的（ffmpeg 立刻被杀）；文件句柄要等任务退出才放开，删文件交给后台重试
+            cleanup = state.AbortRunningTasksAsync();
 
             var maximized = WindowState == WindowState.Maximized;
             var pos = maximized ? _lastNormalPos ?? Position : Position;
@@ -310,6 +311,15 @@ public partial class MainWindow : Window
 
         Hide();
         ReturnToManager?.Invoke(this, EventArgs.Empty);
+
+        try
+        {
+            await cleanup;
+        }
+        catch
+        {
+            // 实在删不掉也没关系：下次启动的临时目录清理会按天回收
+        }
     }
 
     /// <summary>建托盘图标（只建一次）；图标沿用窗口的那张 png，取不到也不影响使用。</summary>

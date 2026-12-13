@@ -162,6 +162,31 @@ public sealed partial class AppState
     /// <summary>关窗时清掉预抽的 wav，别在素材旁边留垃圾。</summary>
     public void CleanupTemporaryAudio() => ClearPreparedAudio();
 
+    /// <summary>
+    /// 取消预抽并交出临时 wav 路径，但先别删：识别线程可能还握着文件句柄，
+    /// 这时删会静默失败，文件就成了没人引用的孤儿。调用方等任务退出来再删。
+    /// </summary>
+    public List<string> DetachTemporaryAudio()
+    {
+        var paths = Tracks
+            .Select(t => t.AudioPath)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .ToList();
+
+        CancelPreparedAudio();
+        _audioCts?.Dispose();
+        _audioCts = null;
+
+        foreach (var track in Tracks)
+        {
+            track.AudioPath = null;
+            track.AudioDenoised = false;
+        }
+
+        return paths;
+    }
+
     /// <summary>换素材或退出时删掉预抽的 wav，别在素材旁边留垃圾。</summary>
     private void ClearPreparedAudio()
     {

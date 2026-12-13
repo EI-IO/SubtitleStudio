@@ -172,7 +172,7 @@ Choose **Export** in the preview panel:
 
 While a recognition, export or import is running, closing the window does not quit: it minimizes to the tray and keeps working. The tray menu offers **Open file**, **Start recognition** and **Close**; clicking the tray icon brings the window back.
 
-To stop right away use **Close** in the tray menu — it does not wait for the task: it aborts recognition, preparation, export and playback, deletes the temporary track audio and half-written files, and returns to the project manager. Closing the project manager is what actually quits the app.
+To stop right away use **Close** in the tray menu — it does not wait for the task: it aborts recognition, preparation, export and playback, cleans up the temporary track audio and half-written files (files a stopping task still holds are removed once it exits, or on the next start at the latest), and returns to the project manager. Closing the project manager is what actually quits the app.
 
 ## Settings
 

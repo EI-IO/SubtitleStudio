@@ -303,8 +303,11 @@ public sealed partial class AppState
         }
     }
 
-    /// <summary>托盘退出：立刻停掉所有后台任务，并清掉中断留下的临时缓存。</summary>
-    public void AbortRunningTasks()
+    /// <summary>
+    /// 托盘退出：立刻取消所有后台任务，等它们放开文件句柄后再删临时缓存。
+    /// 取消本身是同步发生的，调用方可以先把窗口藏起来再 await 返回的任务。
+    /// </summary>
+    public async Task AbortRunningTasksAsync()
     {
         CancelRecognition();
         _exportCts?.Cancel();
@@ -317,8 +320,20 @@ public sealed partial class AppState
         }
 
         StopPlayback();
-        // 预抽的 wav 也在这里删（内部会取消 _audioCts）
-        CleanupTemporaryAudio();
+
+        var pending = DetachTemporaryAudio();
+
+        // 识别/预抽线程收尾要一点时间：句柄放开前删除会静默失败，所以重试到删掉为止（上限约 5 秒）
+        foreach (var path in pending)
+        {
+            for (var attempt = 0; attempt < 50 && File.Exists(path); attempt++)
+            {
+                TempWorkspace.TryDelete(path);
+                if (!File.Exists(path))
+                    break;
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>导出用的时间窗口列表（秒）。没开区域导出就整段素材；开了就按时间顺序返回各区域。</summary>
