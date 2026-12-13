@@ -369,7 +369,6 @@
     "Project.NewItem": "新建项目",
     "Project.Name": "工程名",
     "Project.New": "新建",
-    "Project.Open": "打开",
     "Project.Opened": "已打开工程「{0}」",
     "Project.Created": "已新建工程「{0}」",
     "Project.OpenedSilent": "素材文件找不到了，已用无声音轨打开工程「{0}」，字幕都还在。",

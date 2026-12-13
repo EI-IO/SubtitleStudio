@@ -3,12 +3,8 @@ using SubtitleStudio.Core.Models;
 
 namespace SubtitleStudio.Core.Projects;
 
-/// <summary>项目管理器列表里的一行：id、名字、素材名、保存时间。</summary>
-public sealed record ProjectEntry(string Id, string Name, string MediaPath, DateTime SavedAt)
-{
-    /// <summary>第二行灰字：素材文件名，没有素材时显示占位符。</summary>
-    public string Detail => string.IsNullOrWhiteSpace(MediaPath) ? "-" : Path.GetFileName(MediaPath);
-}
+/// <summary>项目管理器列表里的一行：id、名字、素材路径、保存时间。</summary>
+public sealed record ProjectEntry(string Id, string Name, string MediaPath, DateTime SavedAt);
 
 /// <summary>工程读写：一个工程一个 .ssproj，全放在本地应用数据目录下。</summary>
 public static class ProjectStore

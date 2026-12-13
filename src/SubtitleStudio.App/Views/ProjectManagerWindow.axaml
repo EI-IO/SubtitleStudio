@@ -20,8 +20,8 @@
         <Button x:Name="NewItemButton" DockPanel.Dock="Bottom" Margin="8,4,8,8"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                 Background="Transparent" BorderBrush="#3C424F" BorderThickness="1" CornerRadius="4"
-                Padding="10,7" Click="OnNewItemClick">
-          <TextBlock Text="{DynamicResource L.Project.NewItem}" FontSize="14" />
+                Padding="14,14" Click="OnNewItemClick">
+          <TextBlock Text="{DynamicResource L.Project.NewItem}" FontSize="16" />
         </Button>
 
         <Grid>
@@ -36,11 +36,13 @@
             </ListBox.ContextMenu>
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <StackPanel Margin="6,5" Spacing="3">
-                  <TextBlock Text="{Binding Name}" FontSize="14" />
-                  <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="#8A93A5"
-                             MaxWidth="600" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                <Grid Margin="8,8">
+                  <TextBlock Text="{Binding Name}" FontSize="17" VerticalAlignment="Center"
+                             IsVisible="{Binding !IsEditing}" TextTrimming="CharacterEllipsis" />
+                  <TextBox Text="{Binding EditName, Mode=TwoWay}" FontSize="17"
+                           IsVisible="{Binding IsEditing}" VerticalContentAlignment="Center"
+                           KeyDown="OnRenameKeyDown" LostFocus="OnRenameLostFocus" />
+                </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>

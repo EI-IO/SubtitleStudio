@@ -2,8 +2,10 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using SubtitleStudio.App.Services;
+using SubtitleStudio.App.ViewModels;
 using SubtitleStudio.Core.Projects;
 
 namespace SubtitleStudio.App.Views;
@@ -70,13 +72,15 @@ public partial class ProjectManagerWindow : Window
         Close();
     }
 
-    private ProjectEntry? Selected => ProjectList.SelectedItem as ProjectEntry;
+    private ProjectRow? Selected => ProjectList.SelectedItem as ProjectRow;
 
     private void Reload()
     {
-        var entries = ProjectStore.List();
-        ProjectList.ItemsSource = entries;
-        EmptyHint.IsVisible = entries.Count == 0;
+        var selectedId = Selected?.Id;
+        var rows = ProjectStore.List().Select(entry => new ProjectRow(entry)).ToList();
+        ProjectList.ItemsSource = rows;
+        ProjectList.SelectedItem = rows.FirstOrDefault(row => row.Id == selectedId);
+        EmptyHint.IsVisible = rows.Count == 0;
     }
 
     /// <summary>这次按下是不是落在某个工程项上；落在空白处时不能动上一次的选择。</summary>
@@ -111,6 +115,9 @@ public partial class ProjectManagerWindow : Window
         if ((e.Source as Control)?.FindAncestorOfType<ListBoxItem>() is not { } item)
             return;
 
+        if (item.DataContext is ProjectRow { IsEditing: true })
+            return;
+
         ProjectList.SelectedItem = item.DataContext;
         OpenSelected();
     }
@@ -132,21 +139,66 @@ public partial class ProjectManagerWindow : Window
         Finish(new ProjectManagerResult(ProjectManagerAction.New, null, name.Trim()));
     }
 
-    private async void OnMenuRename(object? sender, RoutedEventArgs e)
+    /// <summary>右键「重命名」：就地改成可编辑的输入框，像文件管理器那样直接改。</summary>
+    private void OnMenuRename(object? sender, RoutedEventArgs e)
     {
-        if (Selected is not { } entry)
+        if (Selected is not { } row)
             return;
 
-        var name = await NamePromptWindow.AskAsync(this, Loc.T("Project.Rename"), Loc.T("Project.Name"), entry.Name);
-        if (string.IsNullOrWhiteSpace(name))
+        row.EditName = row.Name;
+        row.IsEditing = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ProjectList.ContainerFromItem(row) is { } container &&
+                container.GetVisualDescendants().OfType<TextBox>().FirstOrDefault() is { } box)
+            {
+                box.Focus();
+                box.SelectAll();
+            }
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>改名输入框：回车提交，Esc 放弃。</summary>
+    private void OnRenameKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: ProjectRow row } box)
             return;
 
-        var document = ProjectStore.Load(entry.Id);
+        if (e.Key == Key.Enter)
+        {
+            CommitRename(row, box.Text);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            row.IsEditing = false;
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>点到别处也算改完（和资源管理器一致）；Esc 已经退出编辑时不会再提交。</summary>
+    private void OnRenameLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: ProjectRow row } box)
+            CommitRename(row, box.Text);
+    }
+
+    private void CommitRename(ProjectRow row, string? text)
+    {
+        if (!row.IsEditing)
+            return;
+
+        row.IsEditing = false;
+        var name = text?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name == row.Name)
+            return;
+
+        var document = ProjectStore.Load(row.Id);
         if (document is null)
             return;
 
-        document.Name = name.Trim();
-        ProjectStore.Save(entry.Id, document);
+        document.Name = name;
+        ProjectStore.Save(row.Id, document);
         Reload();
     }
 
