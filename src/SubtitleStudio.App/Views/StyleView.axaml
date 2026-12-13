@@ -5,7 +5,7 @@
   <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
     <StackPanel Orientation="Horizontal" Spacing="16" Margin="10,0" VerticalAlignment="Center">
 
-      <!-- 字体 / 字号 / 滑杆 -->
+      <!-- 字体 / 字号 -->
       <StackPanel Orientation="Horizontal" Spacing="6" Height="32">
         <TextBlock Text="{DynamicResource L.Style.Font}" Foreground="#9BA3B4" FontSize="12" VerticalAlignment="Center" Width="26"
                    TextAlignment="Right" />
@@ -18,8 +18,6 @@
                        FormatString="0" Width="112" Height="28" FontSize="12" Padding="6,0"
                        VerticalAlignment="Center" VerticalContentAlignment="Center"
                        ToolTip.Tip="{DynamicResource L.Tip.FontSize}" />
-        <Slider Value="{Binding FontSize}" Minimum="24" Maximum="140" Width="88" Height="20"
-                VerticalAlignment="Center" />
       </StackPanel>
 
       <Border Width="1" Background="#2A2A31" Margin="0,4" />
