@@ -30,8 +30,7 @@
 
         <Grid>
           <ListBox x:Name="ProjectList" Background="Transparent" BorderThickness="0"
-                   DoubleTapped="OnListDoubleTapped"
-                   PointerPressed="OnListPointerPressed">
+                   DoubleTapped="OnListDoubleTapped">
             <ListBox.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="{DynamicResource L.Project.Rename}" Click="OnMenuRename" />

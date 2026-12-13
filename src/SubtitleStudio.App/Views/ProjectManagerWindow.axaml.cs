@@ -43,6 +43,11 @@ public partial class ProjectManagerWindow : Window
 
         if (ProjectList.ContextMenu is { } menu)
             menu.Opening += OnListMenuOpening;
+
+        // 列表项自己会吃掉 PointerPressed（选中/聚焦），冒泡到 ListBox 的处理器收不到；
+        // 用隧道阶段 + handledEventsToo 才能知道这次按下到底落在工程项上还是空白处。
+        ProjectList.AddHandler(InputElement.PointerPressedEvent, OnListPointerPressed,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     /// <summary>启动时单独显示（不挂在还没露面的主窗口上）；返回 null 表示用户直接关掉了窗口。</summary>
