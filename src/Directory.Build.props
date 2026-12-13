@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
-    <Version>1.1.5-dev</Version>
+    <Version>1.1.5</Version>
     <Product>Subtitle Studio</Product>
     <Company>Subtitle Studio</Company>
     <NeutralLanguage>zh-Hans</NeutralLanguage>

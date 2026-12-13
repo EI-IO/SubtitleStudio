@@ -1,14 +1,14 @@
 ﻿; Subtitle Studio 安装程序（Inno Setup 6.5+）
 ; 用法：先运行 .\publish.ps1 生成发布目录，再运行 .\installer.ps1 [-Mode slim]
-; 也可直接：iscc.exe /DAppVersion=1.1.5-dev installer.iss
+; 也可直接：iscc.exe /DAppVersion=1.1.5 installer.iss
 ;
 ; 完整版与 slim 版共用同一个 AppId（升级/卸载识别码），因此两者可以互相覆盖升级。
 
 #ifndef AppVersion
-  #define AppVersion "1.1.5-dev"
+  #define AppVersion "1.1.5"
 #endif
 
-; Inno 的 VersionInfoVersion 只接受纯数字（x.y.z[.w]）；1.1.5-dev 这种带后缀的
+; Inno 的 VersionInfoVersion 只接受纯数字（x.y.z[.w]）；1.2.0-dev 这种带后缀的
 ; 版本号要先把后缀剪掉，否则编译直接报 "Value of [Setup] section directive
 ; VersionInfoVersion is invalid"。AppVersion 本身仍然带后缀，文件名和界面照常显示。
 #define AppVersionDashPos Pos("-", AppVersion)
