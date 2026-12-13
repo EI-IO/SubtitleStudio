@@ -61,12 +61,21 @@ public sealed partial class AppState
         }
     }
 
+    /// <summary>每切一次工程 +1；后台任务收尾时拿它判断自己是不是已经过期。</summary>
+    private int _projectGeneration;
+
     /// <summary>
     /// 切工程之前先把后台任务停下来：识别可以取消，导出打断不了就直接拒绝这次切换。
     /// 否则旧任务会把进度和状态写进刚切过来的工程。
     /// </summary>
     private async Task<bool> WaitForIdleAsync()
     {
+        // 托盘退出正在取消任务：等它收尾完再判定，别把正在退出的导出当成新工程的忙碌
+        if (_abortTask is { IsCompleted: false } aborting)
+        {
+            try { await aborting.WaitAsync(TimeSpan.FromSeconds(6)); } catch { }
+        }
+
         // 单轨音频导出只挂在轨道上（track.AudioProgress），不会置 IsExporting，也要算后台任务
         if (IsExporting || Tracks.Any(t => t.IsExportingAudio))
         {
@@ -113,6 +122,7 @@ public sealed partial class AppState
 
         ProjectId = id;
         ProjectName = name;
+        _projectGeneration++;
         IsProjectDirty = false;
         ClearError();
 
@@ -149,6 +159,7 @@ public sealed partial class AppState
 
         ProjectId = id;
         ProjectName = document.Name;
+        _projectGeneration++;
         Style = document.Style ?? CueStyle.Default;
         InvalidateStyle();
         ReloadStylePanel();

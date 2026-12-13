@@ -17,11 +17,24 @@ public sealed partial class AppState
     /// <summary>单条音轨导出用；同样能在托盘退出时立刻取消。</summary>
     private CancellationTokenSource? _trackAudioCts;
 
+    /// <summary>托盘退出时挂起的取消+清理任务；切工程前先等它收尾。</summary>
+    private Task? _abortTask;
+
+    /// <summary>正在跑的整批导出 / 单轨音频导出；取消时要等它们真的退出再清缓存。</summary>
+    private Task? _exportTask;
+    private Task? _trackAudioTask;
+
     /// <summary>勾选了「导出」且真的识别出字幕的音轨。</summary>
     private List<TrackItem> ExportTargets() =>
         Tracks.Where(t => t.ExportEnabled && t.Cues.Count > 0).ToList();
 
-    public async Task ExportOverlayAsync(OverlayFormat format)
+    public Task ExportOverlayAsync(OverlayFormat format)
+    {
+        _exportTask = ExportOverlayCoreAsync(format);
+        return _exportTask;
+    }
+
+    private async Task ExportOverlayCoreAsync(OverlayFormat format)
     {
         if (IsExporting)
             return;
@@ -215,7 +228,13 @@ public sealed partial class AppState
     }
 
     /// <summary>把单条音轨原样导出成音频文件（默认 m4a）。</summary>
-    public async Task ExportTrackAudioAsync(TrackItem track, string extension = AudioExporter.DefaultExtension)
+    public Task ExportTrackAudioAsync(TrackItem track, string extension = AudioExporter.DefaultExtension)
+    {
+        _trackAudioTask = ExportTrackAudioCoreAsync(track, extension);
+        return _trackAudioTask;
+    }
+
+    private async Task ExportTrackAudioCoreAsync(TrackItem track, string extension)
     {
         if (track.IsExportingAudio)
             return;
@@ -256,6 +275,7 @@ public sealed partial class AppState
 
         var cts = new CancellationTokenSource();
         _trackAudioCts = cts;
+        var generation = _projectGeneration;
 
         try
         {
@@ -280,20 +300,26 @@ public sealed partial class AppState
 
             track.AudioProgress = -1;
             track.Status = Loc.T("Track.AudioExported");
-            Status = Loc.T("Export.AudioSaved", track.LabelShort, output);
+            if (generation == _projectGeneration)
+                Status = Loc.T("Export.AudioSaved", track.LabelShort, output);
         }
         catch (OperationCanceledException)
         {
             track.AudioProgress = -1;
             track.Status = Loc.T("Track.AudioExportCancelled");
-            Status = Loc.T("Export.Cancelled");
+            // 工程已经切走时不要把「已取消」写进新工程的状态栏
+            if (generation == _projectGeneration)
+                Status = Loc.T("Export.Cancelled");
         }
         catch (Exception ex)
         {
             track.AudioProgress = -1;
             track.Status = Loc.T("Track.AudioExportFailed");
-            Status = Loc.T("Export.AudioFailed", track.LabelShort, ex.Message);
-            ReportError(Loc.T("Export.AudioFailed", track.LabelShort, ex.Message));
+            if (generation == _projectGeneration)
+            {
+                Status = Loc.T("Export.AudioFailed", track.LabelShort, ex.Message);
+                ReportError(Loc.T("Export.AudioFailed", track.LabelShort, ex.Message));
+            }
         }
         finally
         {
@@ -307,24 +333,36 @@ public sealed partial class AppState
     /// 托盘退出：立刻取消所有后台任务，等它们放开文件句柄后再删临时缓存。
     /// 取消本身是同步发生的，调用方可以先把窗口藏起来再 await 返回的任务。
     /// </summary>
-    public async Task AbortRunningTasksAsync()
+    public Task AbortRunningTasksAsync()
+    {
+        _abortTask = AbortCoreAsync();
+        return _abortTask;
+    }
+
+    private async Task AbortCoreAsync()
     {
         CancelRecognition();
         _exportCts?.Cancel();
         _trackAudioCts?.Cancel();
 
-        foreach (var track in Tracks)
+        // 不在这里清 track.AudioProgress：导出任务自己的 catch/finally 会清，
+        // 提前清会让 WaitForIdleAsync 误判空闲，旧任务的取消收尾就会写进新工程。
+        // 取消后还要等它们真的退出：不然切工程时 IsExportingAudio 仍为 true，刚点的切换会被拒。
+        var pendingExports = new[] { _exportTask, _trackAudioTask }
+            .Where(t => t is { IsCompleted: false })
+            .Cast<Task>()
+            .ToArray();
+        if (pendingExports.Length > 0)
         {
-            if (track.IsExportingAudio)
-                track.AudioProgress = -1;
+            try { await Task.WhenAll(pendingExports).WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
         }
 
         StopPlayback();
 
-        var pending = DetachTemporaryAudio();
+        var pendingAudio = DetachTemporaryAudio();
 
         // 识别/预抽线程收尾要一点时间：句柄放开前删除会静默失败，所以重试到删掉为止（上限约 5 秒）
-        foreach (var path in pending)
+        foreach (var path in pendingAudio)
         {
             for (var attempt = 0; attempt < 50 && File.Exists(path); attempt++)
             {
