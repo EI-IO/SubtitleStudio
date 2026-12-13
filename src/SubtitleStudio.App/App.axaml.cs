@@ -66,11 +66,12 @@ public partial class App : Application
                 }
 
                 // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器：
-                // 这一路没有管理器循环，关窗时自己收尾，不能再藏起来等一个不存在的监听者
+                // 这一路没有管理器循环，关窗时等托盘清理完再收尾退出
                 if (window.StartupFile is not null)
                 {
-                    window.ReturnToManager += (_, _) =>
+                    window.ReturnToManager += async (_, _) =>
                     {
+                        await state.WaitAbortCleanupAsync();
                         window.AllowCloseNow();
                         window.Close();
                     };
@@ -84,6 +85,7 @@ public partial class App : Application
                 // 编辑窗口关掉后回管理器，直到用户把管理器关掉才真的退出
                 TaskCompletionSource? returnWaiter = null;
                 window.ReturnToManager += (_, _) => returnWaiter?.TrySetResult();
+                var ffmpegChecked = false;
 
                 while (true)
                 {
@@ -105,6 +107,13 @@ public partial class App : Application
                     window.Show();
                     window.Activate();
 
+                    if (!ffmpegChecked)
+                    {
+                        ffmpegChecked = true;
+                        if (!Core.Media.FfmpegTools.Available && !await FfmpegSetup.PromptAsync(window))
+                            state.Status = Loc.T("Status.FfmpegMissing");
+                    }
+
                     var switched = true;
                     try
                     {
@@ -115,7 +124,8 @@ public partial class App : Application
                     }
                     catch (Exception ex)
                     {
-                        // 工程读坏了也别让主窗口跟着消失：报错后窗口照常留着
+                        // 工程读坏了也别停在半截状态：回管理器并带出错误提示
+                        switched = false;
                         state.ReportError(Loc.T("Project.LoadFailed") + " " + ex.Message);
                     }
 

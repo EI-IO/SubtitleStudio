@@ -188,6 +188,9 @@ public static class AsrSettingsStore
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private static string? _cachedWritablePath;
+    private static readonly Lock PathLock = new();
+
     /// <summary>配置文件路径；目录不可写（杀软/受控文件夹访问会拦）时依次退到下一个候选。</summary>
     public static string FilePath
     {
@@ -197,25 +200,32 @@ public static class AsrSettingsStore
             var custom = Environment.GetEnvironmentVariable("SUBTITLESTUDIO_SETTINGS");
             if (!string.IsNullOrWhiteSpace(custom))
                 return custom;
-            foreach (var dir in CandidateDirectories())
-            {
-                try
-                {
-                    Directory.CreateDirectory(dir);
-                    // 只建目录不算数：有的安全软件让建目录成功、写文件才拦，
-                    // 必须真写一笔探针再删掉，才认为这个目录可用
-                    var probe = Path.Combine(dir, ".write-probe");
-                    File.WriteAllText(probe, string.Empty);
-                    File.Delete(probe);
-                    return Path.Combine(dir, "settings.json");
-                }
-                catch
-                {
-                    // 换下一个
-                }
-            }
 
-            return Path.Combine(Path.GetTempPath(), "subtitle-studio", "settings.json");
+            lock (PathLock)
+            {
+                if (_cachedWritablePath is not null)
+                    return _cachedWritablePath;
+
+                foreach (var dir in CandidateDirectories())
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(dir);
+                        // 只建目录不算数：有的安全软件让建目录成功、写文件才拦，
+                        // 必须真写一笔探针再删掉，才认为这个目录可用
+                        var probe = Path.Combine(dir, ".write-probe");
+                        File.WriteAllText(probe, string.Empty);
+                        File.Delete(probe);
+                        return _cachedWritablePath = Path.Combine(dir, "settings.json");
+                    }
+                    catch
+                    {
+                        // 换下一个
+                    }
+                }
+
+                return _cachedWritablePath = Path.Combine(Path.GetTempPath(), "subtitle-studio", "settings.json");
+            }
         }
     }
 
@@ -278,6 +288,8 @@ public static class AsrSettingsStore
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
-        File.WriteAllText(path, JsonSerializer.Serialize(settings, Options));
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
+        File.Move(temp, path, overwrite: true);
     }
 }

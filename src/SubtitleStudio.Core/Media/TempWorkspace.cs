@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace SubtitleStudio.Core.Media;
@@ -63,14 +64,13 @@ public static class TempWorkspace
         yield return Path.Combine(Path.GetTempPath(), "subtitle-studio");
     }
 
-    private static bool _cleaned;
+    private static readonly ConcurrentDictionary<string, byte> CleanedDirs = new(StringComparer.OrdinalIgnoreCase);
 
     private static string? TryPrepare(string dir)
     {
         try
         {
             Directory.CreateDirectory(dir);
-            CleanupStale(dir);
             var probe = Path.Combine(dir, $".probe-{Guid.NewGuid():N}");
             using (var fs = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
                        FileOptions.DeleteOnClose))
@@ -78,6 +78,7 @@ public static class TempWorkspace
                 fs.WriteByte(0);
             }
 
+            CleanupStale(dir);
             return dir;
         }
         catch
@@ -88,14 +89,12 @@ public static class TempWorkspace
 
     /// <summary>
     /// 进程被强杀时预览 wav 来不及删（一条音轨能到几百 MB），
-    /// 每次启动顺手清掉一天前的残留；还活着的会话不会碰。
+    /// 每个工作目录第一次用到时顺手清掉一天前的残留；还活着的会话不会碰。
     /// </summary>
     private static void CleanupStale(string dir)
     {
-        if (_cleaned)
+        if (!CleanedDirs.TryAdd(Path.GetFullPath(dir), 0))
             return;
-
-        _cleaned = true;
         try
         {
             var cutoff = DateTime.UtcNow.AddDays(-1);

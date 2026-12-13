@@ -55,7 +55,7 @@ public sealed partial class StyleViewModel : Tool
     [ObservableProperty] private Color _outlineColor = Colors.Black;
     [ObservableProperty] private double _outlineWidth = 3;
     [ObservableProperty] private double _marginBottom = 64;
-    [ObservableProperty] private int _maxCharsPerLine = 18;
+    [ObservableProperty] private int _maxCharsPerLine = CueStyle.Default.MaxCharsPerLine;
 
     /// <summary>按当前 <see cref="AppState.Style"/> 重填面板（打开工程后调，_syncing 挡住回写）。</summary>
     public void ReloadStyle()
@@ -93,26 +93,33 @@ public sealed partial class StyleViewModel : Tool
     private async Task ImportFontAsync()
     {
         var previous = _state.Style.FontFamily;
+        try
+        {
+            var picked = PickFontFile is null ? null : await PickFontFile();
+            if (string.IsNullOrWhiteSpace(picked))
+            {
+                SelectedFont = previous;
+                return;
+            }
 
-        var picked = PickFontFile is null ? null : await PickFontFile();
-        if (string.IsNullOrWhiteSpace(picked))
+            var family = FontInstaller.Install(picked);
+            if (family is null)
+            {
+                SelectedFont = previous;
+                _state.ReportError(Loc.T("Error.ImportFont", Loc.T("Error.ImportFontDetail")));
+                return;
+            }
+
+            if (!Fonts.Contains(family))
+                Fonts.Insert(Math.Max(0, Fonts.Count - 1), family);
+
+            SelectedFont = family;
+        }
+        catch (Exception ex)
         {
             SelectedFont = previous;
-            return;
+            _state.ReportError(Loc.T("Error.ImportFont", ex.Message));
         }
-
-        var family = FontInstaller.Install(picked);
-        if (family is null)
-        {
-            SelectedFont = previous;
-            _state.ReportError(Loc.T("Error.ImportFont", Loc.T("Error.ImportFontDetail")));
-            return;
-        }
-
-        if (!Fonts.Contains(family))
-            Fonts.Insert(Math.Max(0, Fonts.Count - 1), family);
-
-        SelectedFont = family;
     }
 
     /// <summary>语言切换后把「导入其他字体…」这一项换成新文案。</summary>

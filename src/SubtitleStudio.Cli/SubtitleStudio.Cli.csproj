@@ -11,4 +11,8 @@
     <ProjectReference Include="..\SubtitleStudio.Core\SubtitleStudio.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SubtitleStudio.Tests" />
+  </ItemGroup>
+
 </Project>

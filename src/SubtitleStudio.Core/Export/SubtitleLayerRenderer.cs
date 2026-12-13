@@ -84,16 +84,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
         lock (TypefaceLock)
         {
             if (Typefaces.Count >= MaxCachedTypefaces)
-            {
-                // 文件加载的字体是我们独占的，清缓存时一并释放；系统字体不归我们管
-                foreach (var entry in Typefaces.Values)
-                {
-                    if (entry.FromFile)
-                        entry.Face.Dispose();
-                }
-
                 Typefaces.Clear();
-            }
 
             Typefaces[key] = loaded;
         }
@@ -146,10 +137,12 @@ public sealed class SubtitleLayerRenderer : IDisposable
 
         _fill.TextSize = fontPx;
         _fill.Typeface = typeface;
+        _fill.FakeBoldText = style.Bold && fontFromFile;
         _fill.Color = ParseColor(style.PrimaryColor);
 
         _stroke.TextSize = fontPx;
         _stroke.Typeface = typeface;
+        _stroke.FakeBoldText = style.Bold && fontFromFile;
         // 斜体倾斜用 SKFont 模拟（SKPaint 没有 SkewX）
         _stroke.Color = ParseColor(style.OutlineColor);
         _stroke.StrokeWidth = (float)Math.Max(0, style.OutlineWidth * scale);
@@ -159,22 +152,34 @@ public sealed class SubtitleLayerRenderer : IDisposable
         var marginBottom = (float)(style.MarginBottom * scale);
         // 和 Measure 用同一套留白：宽度正好是一行文字的可用区域，否则长行会被再折一次、画布高度不够
         var maxWidth = _width - (float)(fontPx * OverlayLayout.PadXRatio * 2);
-        // 文件字体没有粗体字形：DrawText(text, x, y, font, paint) 只认 SKFont.Embolden，
-        // paint 上的 FakeBoldText 对新的重载无效；系统选到的真斜体不再叠 SkewX，只有直立字形才用倾斜模拟
-        var needsSkew = style.Italic && typeface.FontStyle.Slant == SKFontStyleSlant.Upright;
-        using var font = new SKFont(typeface, fontPx)
-        {
-            Embolden = style.Bold && fontFromFile,
-            SkewX = needsSkew ? -0.25f : 0f
-        };
+        using var font = CreateFont(typeface, fontPx, style, fontFromFile);
 
+        // 优先匹配 [Start, End) 区间，避免相邻字幕在无缝边界上同时命中并叠画在一起
+        var active = new List<SubtitleCue>();
         foreach (var cue in cues)
         {
-            if (time + 1e-6 < cue.Start || time > cue.End + 1e-6)
-                continue;
             if (string.IsNullOrWhiteSpace(cue.Text))
                 continue;
+            if (time + 1e-6 >= cue.Start && time < cue.End - 1e-6)
+                active.Add(cue);
+        }
 
+        if (active.Count == 0)
+        {
+            foreach (var cue in cues)
+            {
+                if (string.IsNullOrWhiteSpace(cue.Text))
+                    continue;
+                if (time + 1e-6 >= cue.Start && time <= cue.End + 1e-6)
+                {
+                    active.Add(cue);
+                    break;
+                }
+            }
+        }
+
+        foreach (var cue in active)
+        {
             var lines = WrapText(cue.Text, _fill, maxWidth, style.MaxCharsPerLine);
             if (lines.Count == 0)
                 continue;
@@ -194,11 +199,7 @@ public sealed class SubtitleLayerRenderer : IDisposable
                     : (_width - lineWidth) / 2f;
 
                 if (shadow > 0)
-                {
-                    _shadow.TextSize = fontPx;
-                    _shadow.Typeface = typeface;
                     _canvas.DrawText(line, x + shadow, y + shadow, font, _shadow);
-                }
 
                 if (_stroke.StrokeWidth > 0)
                     _canvas.DrawText(line, x, y, font, _stroke);
@@ -263,21 +264,47 @@ public sealed class SubtitleLayerRenderer : IDisposable
         return data.ToArray();
     }
 
+    /// <summary>创建与绘制完全一致的 SKFont（包含加粗和倾斜模拟），供渲染使用。</summary>
+    internal static SKFont CreateFont(SKTypeface typeface, float fontPx, CueStyle style, bool fromFile)
+    {
+        var needsSkew = style.Italic && typeface.FontStyle.Slant == SKFontStyleSlant.Upright;
+        return new SKFont(typeface, fontPx)
+        {
+            Embolden = style.Bold && fromFile,
+            SkewX = needsSkew ? -0.25f : 0f
+        };
+    }
+
+    /// <summary>创建与绘制字宽对齐的测宽画笔（供 OverlayLayout 与渲染换行共用）。</summary>
+    internal static SKPaint CreateMeasurePaint(SKTypeface typeface, float fontPx, CueStyle style, bool fromFile) =>
+        new()
+        {
+            IsAntialias = true,
+            TextSize = fontPx,
+            Typeface = typeface,
+            FakeBoldText = style.Bold && fromFile
+        };
+
     private static List<string> WrapText(string text, SKPaint paint, float maxWidth, int maxChars)
     {
         var charsPerLine = Math.Clamp(maxChars <= 0 ? OverlayLayout.HardMaxChars : maxChars,
             4, OverlayLayout.HardMaxChars);
-        var lines = new List<string>();
-        foreach (var paragraph in text.Replace("\r\n", "\n").Split('\n'))
-        {
-            var current = string.Empty;
+        var logicalLines = OverlayLayout.SplitLines(text, charsPerLine);
+        var lines = new List<string>(logicalLines.Count);
 
-            foreach (var ch in paragraph)
+        foreach (var line in logicalLines)
+        {
+            if (maxWidth <= 0 || paint.MeasureText(line) <= maxWidth + 0.5f)
+            {
+                lines.Add(line);
+                continue;
+            }
+
+            var current = string.Empty;
+            foreach (var ch in line)
             {
                 var candidate = current + ch;
-                var candidateWidth = paint.MeasureText(candidate);
-                var tooLong = candidateWidth > maxWidth || candidate.Length > charsPerLine;
-                if (tooLong && current.Length > 0)
+                if (paint.MeasureText(candidate) > maxWidth && current.Length > 0)
                 {
                     lines.Add(current.Trim());
                     current = ch.ToString();

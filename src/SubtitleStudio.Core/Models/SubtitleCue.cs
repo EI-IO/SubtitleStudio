@@ -1,4 +1,5 @@
 using System.Runtime.Serialization;
+using System.Text.Json.Serialization;
 
 namespace SubtitleStudio.Core.Models;
 
@@ -10,6 +11,7 @@ public sealed class SubtitleCue
     public string Text { get; set; } = string.Empty;
 
     [IgnoreDataMember]
+    [JsonIgnore]
     public double Duration => Math.Max(0d, End - Start);
 
     public SubtitleCue Clone() => new() { Start = Start, End = End, Text = Text };

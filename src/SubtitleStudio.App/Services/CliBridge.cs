@@ -110,7 +110,7 @@ public static class CliBridge
                 return;
 
             if (line.StartsWith("PROGRESS ", StringComparison.Ordinal) &&
-                double.TryParse(line["PROGRESS ".Length..], out var fraction))
+                double.TryParse(line["PROGRESS ".Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out var fraction))
             {
                 progress?.Report(new AsrProgress(Math.Clamp(fraction, 0, 1), Loc.T("Busy.RecognizingPercent", fraction * 100)));
             }
@@ -130,10 +130,14 @@ public static class CliBridge
         try
         {
             await process.WaitForExitAsync(cancellationToken);
+            // 刷新异步输出流剩余回调，避免 errors 列表漏掉最后几行
+            process.WaitForExit();
         }
         catch (OperationCanceledException)
         {
             TryKill(process);
+            try { process.WaitForExit(2000); } catch { }
+            TryDelete(jsonPath);
             throw;
         }
 

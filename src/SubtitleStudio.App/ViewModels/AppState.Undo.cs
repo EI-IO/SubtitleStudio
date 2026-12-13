@@ -64,6 +64,16 @@ public sealed partial class AppState
     /// <summary>拖动字幕前后调用：同一次拖动只记一条撤销。</summary>
     public void RecordCueMove() => PushUndo(Loc.T("Action.MoveCue"), 0.8);
 
+    /// <summary>清空撤销/重做栈（切换工程或载入新素材时调用）。</summary>
+    public void ClearUndo()
+    {
+        _undo.Clear();
+        _redo.Clear();
+        _undoCues = 0;
+        ResetCoalesce();
+        NotifyUndoState();
+    }
+
     /// <summary>回退一步；栈空时只在状态栏说一句。</summary>
     public void Undo()
     {
@@ -74,6 +84,7 @@ public sealed partial class AppState
         }
 
         var snapshot = _undo[^1];
+        var current = Capture(snapshot.Label);
 
         // 音轨数变了（删音轨本身没进撤销栈）就还原不了，这一步留在栈里不动
         if (!Restore(snapshot))
@@ -84,7 +95,8 @@ public sealed partial class AppState
 
         _undo.RemoveAt(_undo.Count - 1);
         _undoCues -= CountCues(snapshot);
-        _redo.Add(Capture(snapshot.Label));
+        _redo.Add(current);
+        MarkDirty();
         ResetCoalesce();
         Status = Loc.T("Status.Undo", snapshot.Label);
         NotifyUndoState();
@@ -100,6 +112,7 @@ public sealed partial class AppState
         }
 
         var snapshot = _redo[^1];
+        var current = Capture(snapshot.Label);
         if (!Restore(snapshot))
         {
             _redo.RemoveAt(_redo.Count - 1);
@@ -109,7 +122,8 @@ public sealed partial class AppState
         }
 
         _redo.RemoveAt(_redo.Count - 1);
-        AddUndoSnapshot(Capture(snapshot.Label));
+        AddUndoSnapshot(current);
+        MarkDirty();
         ResetCoalesce();
         Status = Loc.T("Status.Redo", snapshot.Label);
         NotifyUndoState();

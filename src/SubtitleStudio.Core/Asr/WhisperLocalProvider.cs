@@ -7,6 +7,7 @@ namespace SubtitleStudio.Core.Asr;
 /// <summary>基于 whisper.cpp（Whisper.net）的本地识别。</summary>
 public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 {
+    private static readonly Lock RuntimeLock = new();
     private readonly string _modelPath;
     private readonly int _threads;
     private readonly bool _useGpu;
@@ -61,15 +62,19 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 
     private WhisperFactory CreateFactory()
     {
-        try
+        lock (RuntimeLock)
         {
-            return WhisperFactory.FromPath(_modelPath);
-        }
-        catch when (_useGpu && WhisperRuntimeInfo.VulkanAvailable)
-        {
-            // Vulkan 那套 dll 在但加载不起来（缺运行库、驱动太旧）：退回 CPU，不把识别带崩
-            ConfigureCpuOnly();
-            return WhisperFactory.FromPath(_modelPath);
+            ConfigureRuntime(_useGpu);
+            try
+            {
+                return WhisperFactory.FromPath(_modelPath);
+            }
+            catch when (_useGpu && WhisperRuntimeInfo.VulkanAvailable)
+            {
+                // Vulkan 那套 dll 在但加载不起来（缺运行库、驱动太旧）：退回 CPU，不把识别带崩
+                ConfigureCpuOnly();
+                return WhisperFactory.FromPath(_modelPath);
+            }
         }
     }
 

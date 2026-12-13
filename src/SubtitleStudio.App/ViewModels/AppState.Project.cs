@@ -133,6 +133,8 @@ public sealed partial class AppState
         SelectedCue = null;
         HasRecognized = false;
         Style = CueStyle.Default;
+        ClearUndo();
+        FitZoom();
         InvalidateStyle();
         ReloadStylePanel();
         NotifyCuesChanged();
@@ -212,6 +214,7 @@ public sealed partial class AppState
 
         EnsureProjectTracks(document);
         ApplyProjectTracks(document);
+        ClearUndo();
         IsProjectDirty = false;
         Status = mediaMissing
             ? Loc.T("Project.OpenedSilent", ProjectName)
@@ -333,7 +336,7 @@ public sealed partial class AppState
                 continue;
 
             track.Cues.Clear();
-            foreach (var cue in saved.Cues ?? new List<SubtitleCue>())
+            foreach (var cue in (saved.Cues ?? new List<SubtitleCue>()).OrderBy(c => c.Start))
                 track.Cues.Add(NewCue(cue));
         }
 

@@ -212,7 +212,7 @@ public static class OverlayVideoExporter
 
         process.Start();
 
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
         var progressTask = Task.Run(async () =>
         {
             while (await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
@@ -224,7 +224,7 @@ public static class OverlayVideoExporter
                     progress?.Report(new ExportProgress(Math.Clamp(done, 0, 1), $"编码中… {done * 100:0}%"));
                 }
             }
-        }, cancellationToken);
+        }, CancellationToken.None);
 
         var renderScale = request.RenderScale > 0 ? request.RenderScale : height / CueStyle.BaseHeight;
         using var renderer = new SubtitleLayerRenderer(width, height, renderScale, request.CenterVertically);
@@ -255,7 +255,11 @@ public static class OverlayVideoExporter
         }
         catch (OperationCanceledException)
         {
+            try { stdin.Close(); } catch { /* 进程已经退出 */ }
             FfmpegTools.TryKill(process);
+            try { await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); } catch { }
+            try { await stderrTask.ConfigureAwait(false); } catch { }
+            try { await progressTask.ConfigureAwait(false); } catch { }
             // 取消时别把写到一半的 mp4 留在导出目录里
             TryDelete(request.OutputPath);
             throw;

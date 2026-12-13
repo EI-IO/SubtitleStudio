@@ -27,13 +27,8 @@ public sealed record OverlayLayout(int Width, int Height, double Scale, int Line
         var maxChars = Math.Clamp(style.MaxCharsPerLine <= 0 ? HardMaxChars : style.MaxCharsPerLine, 4, HardMaxChars);
         var (typeface, fromFile) = SubtitleLayerRenderer.ResolveTypefaceFor(style);
 
-        using var paint = new SKPaint
-        {
-            IsAntialias = true,
-            TextSize = fontPx,
-            Typeface = typeface,
-            FakeBoldText = style.Bold && fromFile
-        };
+        // 与 SubtitleLayerRenderer.Render 共用同一套测宽配置（含 FakeBoldText）
+        using var paint = SubtitleLayerRenderer.CreateMeasurePaint(typeface, fontPx, style, fromFile);
 
         var widest = 0f;
         var maxLines = 1;

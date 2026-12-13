@@ -26,6 +26,7 @@ public sealed class RemoteAsrProvider : IAsrProvider, IDisposable
     private readonly string _model;
     private readonly string _apiKey;
     private readonly HttpClient _http;
+    private readonly bool _ownsHttp;
 
     /// <param name="displayName">界面上显示的名字，出错时用作前缀。</param>
     /// <param name="baseUrl">兼容 OpenAI 的根地址，例如 https://api.siliconflow.cn/v1。</param>
@@ -42,6 +43,7 @@ public sealed class RemoteAsrProvider : IAsrProvider, IDisposable
         _baseUrl = baseUrl.TrimEnd('/');
         _model = model;
         _apiKey = apiKey;
+        _ownsHttp = http is null;
         _http = http ?? new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         // 注意：不动 _http.DefaultRequestHeaders——调用方可能共享这个 client，改默认头会污染别人
     }
@@ -215,5 +217,9 @@ public sealed class RemoteAsrProvider : IAsrProvider, IDisposable
     private static string Trim(string body) =>
         body.Length <= 300 ? body : body[..300] + "…";
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        if (_ownsHttp)
+            _http.Dispose();
+    }
 }

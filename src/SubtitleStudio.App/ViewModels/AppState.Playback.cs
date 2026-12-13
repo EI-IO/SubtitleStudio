@@ -88,6 +88,15 @@ public sealed partial class AppState
 
             if (!_playback.IsReady)
             {
+                // 已经在解码准备中：再点一次视为取消本次准备，避免并发重建 AudioPlayback 状态
+                if (_prepareCts is not null)
+                {
+                    StopPlayback();
+                    BusyText = string.Empty;
+                    Status = Loc.T("Status.Paused");
+                    return;
+                }
+
                 // 空壳音轨（Index < 0，素材没音轨/素材丢失时补的）没有音轨流，混音时必须剔掉
                 var indexes = Tracks
                     .Where(t => t.ExportEnabled && t.Info.Index >= 0)
@@ -102,9 +111,6 @@ public sealed partial class AppState
                 BusyText = Loc.T("Busy.Decoding");
                 Status = Loc.T("Busy.Decoding");
 
-                // 换一个取消源：上一次播放/换文件遗留的解码直接打断
-                _prepareCts?.Cancel();
-                _prepareCts?.Dispose();
                 prepareCts = new CancellationTokenSource();
                 _prepareCts = prepareCts;
 

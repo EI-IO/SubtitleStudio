@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using SubtitleStudio.Core.Asr;
 using SubtitleStudio.Core.Export;
 using SubtitleStudio.Core.Media;
@@ -58,7 +59,18 @@ internal static class CliRunner
 
             if (args2.Get("set-key") is { Length: > 0 } keyText)
             {
-                current.SiliconFlowApiKey = keyText;
+                switch (current.Backend)
+                {
+                    case AsrBackend.TeleAi:
+                        current.TeleAiApiKey = keyText;
+                        break;
+                    case AsrBackend.Custom when current.ActiveCustomProvider() is { } customProvider:
+                        customProvider.ApiKey = keyText;
+                        break;
+                    default:
+                        current.SiliconFlowApiKey = keyText;
+                        break;
+                }
                 changed = true;
             }
 
@@ -86,7 +98,7 @@ internal static class CliRunner
 
             Console.WriteLine($"[download] {suggestion.Display}（{suggestion.SizeLabel}）→ {ModelCatalog.DefaultModelDirectory}");
             var lastPercent = -1;
-            var progress = new Progress<DownloadProgress>(p =>
+            var progress = new SyncProgress<DownloadProgress>(p =>
             {
                 var percent = (int)(p.Fraction * 100);
                 if (percent != lastPercent)
@@ -149,6 +161,12 @@ internal static class CliRunner
         foreach (var s in info.AudioStreams)
             Console.WriteLine($"        {s.Describe()}");
 
+        if (!info.HasAudio)
+        {
+            Console.Error.WriteLine("该媒体不包含任何音轨，无法识别。");
+            return 2;
+        }
+
         var allTracks = info.AudioStreams.Count > 0
             ? info.AudioStreams.ToList()
             : new List<AudioStreamInfo> { new(info.AudioStreamIndex, 1, "audio", 0, null, null) };
@@ -192,7 +210,7 @@ internal static class CliRunner
             {
                 Console.WriteLine("[1/4] 抽取音轨 ...");
                 await AudioExtractor.ExtractWavAsync(input, tempWav, info.DurationSeconds,
-                    new Progress<double>(p => Console.Write($"\r      {p * 100:0}%")),
+                    new SyncProgress<double>(p => Console.Write($"\r      {p * 100:0}%")),
                     cancellationToken: default, audioStreamIndex: track.Index);
                 Console.WriteLine();
 
@@ -201,7 +219,7 @@ internal static class CliRunner
                 using (var provider = new WhisperLocalProvider(modelPath, ParseThreads(args2), ParseGpu(args2)))
                 {
                     result = await provider.TranscribeAsync(tempWav, new AsrOptions(args2.Get("lang")),
-                        new Progress<AsrProgress>(p =>
+                        new SyncProgress<AsrProgress>(p =>
                         {
                             if (p.Fraction < 1)
                                 Console.Write($"\r      {p.Fraction * 100:0}%");
@@ -254,22 +272,28 @@ internal static class CliRunner
         var overlay = args2.Get("overlay");
         if (!string.IsNullOrWhiteSpace(overlay))
         {
-            var format = overlay.ToLowerInvariant() switch
+            OverlayFormat? parsedFormat = overlay.Trim().ToLowerInvariant() switch
             {
                 "mkv" => OverlayFormat.MatroskaVp9Alpha,
                 "mov" => OverlayFormat.MovProRes4444,
                 "mp4" => OverlayFormat.Mp4H264,
-                _ => OverlayFormat.MatroskaVp9Alpha
+                _ => null
             };
-            var width = int.TryParse(args2.Get("width"), out var w) ? w : 1920;
-            var height = int.TryParse(args2.Get("height"), out var h) ? h : 1080;
-            var fps = double.TryParse(args2.Get("fps"), out var fp) ? fp : 30;
+            if (parsedFormat is not { } format)
+            {
+                Console.Error.WriteLine($"不支持的 --overlay 格式：{overlay}（可选：mkv | mov | mp4）");
+                return 2;
+            }
+
+            var width = int.TryParse(args2.Get("width"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) ? w : 1920;
+            var height = int.TryParse(args2.Get("height"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var h) ? h : 1080;
+            var fps = double.TryParse(args2.Get("fps"), NumberStyles.Float, CultureInfo.InvariantCulture, out var fp) ? fp : 30;
 
             var overlayPath = outPrefix + "-overlay" + OverlayVideoExporter.ExtensionOf(format);
             Console.WriteLine($"\n[5/5] 导出透明字幕视频 -> {overlayPath}");
             await OverlayVideoExporter.ExportAsync(
                 new OverlayExportRequest(overlayPath, format, width, height, fps, info.DurationSeconds, firstCues, style),
-                new Progress<ExportProgress>(p =>
+                new SyncProgress<ExportProgress>(p =>
                 {
                     if (p.Fraction < 1) Console.Write($"\r      {p.Message}");
                 }));
@@ -322,11 +346,11 @@ internal static class CliRunner
         using (var provider = new WhisperLocalProvider(modelPath, ParseThreads(args), ParseGpu(args)))
         {
             result = await provider.TranscribeAsync(wav, new AsrOptions(args.Get("lang")),
-                new Progress<AsrProgress>(p =>
+                new SyncProgress<AsrProgress>(p =>
                 {
                     if (p.Fraction < 1)
                     {
-                        Console.Out.WriteLine($"PROGRESS {p.Fraction:0.000}");
+                        Console.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"PROGRESS {p.Fraction:0.000}"));
                         Console.Out.Flush();
                     }
                 }));
@@ -359,4 +383,10 @@ internal static class CliRunner
     /// <summary>--gpu：默认开；显式给 0 才强制走 CPU。</summary>
     private static bool ParseGpu(Args args)
         => !string.Equals(args.Get("gpu"), "0", StringComparison.Ordinal);
+
+    /// <summary>在控制台同步回调进度，避免 Progress&lt;T&gt; 切到线程池后与后续 Console.WriteLine 乱序交错。</summary>
+    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
 }

@@ -33,6 +33,14 @@ public sealed partial class TimelineControl
     private static readonly IPen PlayheadPen = new Pen(new SolidColorBrush(Color.Parse("#FF5A5A")), 1.5);
     private static readonly IPen CueBorderPen = new Pen(new SolidColorBrush(Color.Parse("#8FB4FF")), 1);
     private static readonly IPen CueHandlePen = new Pen(new SolidColorBrush(Color.Parse("#5A3A08")), 1.4);
+    private static readonly IPen WavePen = new Pen(WaveBrush, 1);
+    private static readonly IPen WaveSelectedPen = new Pen(WaveSelectedBrush, 1);
+    private static readonly IPen AudioExportPen = new Pen(DimText, 1.2);
+    private static readonly IPen AudioExportSelectedPen = new Pen(AccentBrush, 1.2);
+    private static readonly IPen DeleteBorderPen = new Pen(DangerBrush, 1);
+    private static readonly IBrush DeleteDimBrush = new SolidColorBrush(Color.Parse("#C46A6A"));
+    private static readonly IPen DeleteIconPen = new Pen(DeleteDimBrush, 1.2);
+    private static readonly IPen DeleteIconSelectedPen = new Pen(DangerBrush, 1.2);
     private static readonly Typeface Face = new("Microsoft YaHei");
 
     /// <summary>刻度标签之间至少留这么多像素，太挤就换更大的步长。</summary>
@@ -218,18 +226,16 @@ public sealed partial class TimelineControl
         context.DrawRectangle(selected ? RowSelectedBackground : RowBackground, null, rect, 3, 3);
         context.DrawRectangle(null, RowPen, rect, 3, 3);
 
-        var pen = new Pen(selected ? AccentBrush : DimText, 1.2);
-        context.DrawGeometry(null, pen, ExportIconGeometry(rect.Deflate(4.5)));
+        context.DrawGeometry(null, selected ? AudioExportSelectedPen : AudioExportPen, ExportIconGeometry(rect.Deflate(4.5)));
     }
 
     /// <summary>垃圾桶：盖子 + 桶身，用线条画（整条音轨删除，红色以示区别）。</summary>
     private void DrawDeleteButton(DrawingContext context, Rect rect, bool selected)
     {
         context.DrawRectangle(selected ? RowSelectedBackground : RowBackground, null, rect, 3, 3);
-        context.DrawRectangle(null, new Pen(DangerBrush, 1), rect, 3, 3);
+        context.DrawRectangle(null, DeleteBorderPen, rect, 3, 3);
 
-        var brush = selected ? DangerBrush : new SolidColorBrush(Color.Parse("#C46A6A"));
-        var pen = new Pen(brush, 1.2);
+        var pen = selected ? DeleteIconSelectedPen : DeleteIconPen;
         var r = rect.Deflate(4);
         var lidY = r.Y + 2.5;
         var bodyTop = lidY + 1.5;
@@ -309,7 +315,7 @@ public sealed partial class TimelineControl
         var mid = (top + bottom) / 2;
         var amp = (bottom - top) / 2;
         var ppsWave = wave.PeaksPerSecond;
-        var pen = new Pen(selected ? WaveSelectedBrush : WaveBrush, 1);
+        var pen = selected ? WaveSelectedPen : WavePen;
 
         for (var px = 0; px < (int)rect.Width; px++)
         {

@@ -69,7 +69,8 @@ public static class ProjectStore
             if (document is null)
                 return null;
 
-            // 手改过的工程可能缺 Tracks / Cues：补成空列表，别让打开时抛 NullReferenceException
+            // 手改过的工程可能缺 Style / Tracks / Cues：补成默认值，别让打开时抛 NullReferenceException
+            document.Style ??= CueStyle.Default;
             document.Tracks ??= new List<ProjectTrack>();
             foreach (var track in document.Tracks)
                 track.Cues ??= new List<SubtitleCue>();
@@ -111,5 +112,16 @@ public static class ProjectStore
         }
     }
 
-    private static string PathOf(string id) => Path.Combine(Root, id + ".ssproj");
+    private static string PathOf(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)
+            || id.Contains("..", StringComparison.Ordinal)
+            || id.IndexOfAny(['/', '\\', ':']) >= 0
+            || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException("无效的工程标识。", nameof(id));
+        }
+
+        return Path.Combine(Root, id + ".ssproj");
+    }
 }

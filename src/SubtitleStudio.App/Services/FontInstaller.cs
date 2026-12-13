@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using SkiaSharp;
 
@@ -56,7 +58,9 @@ public static class FontInstaller
         try
         {
             Directory.CreateDirectory(CacheDirectory);
-            var fileName = Sanitize(family) + Path.GetExtension(sourcePath).ToLowerInvariant();
+            var safe = Sanitize(family);
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(family)))[..8].ToLowerInvariant();
+            var fileName = $"{(string.IsNullOrEmpty(safe) ? "font" : safe)}-{hash}{Path.GetExtension(sourcePath).ToLowerInvariant()}";
             var target = Path.Combine(CacheDirectory, fileName);
             System.IO.File.Copy(sourcePath, target, overwrite: true);
 

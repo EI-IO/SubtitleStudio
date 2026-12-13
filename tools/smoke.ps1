@@ -1,4 +1,4 @@
-# 编译后跑一遍端到端冒烟测试（CLI 路径）。
+﻿# 编译后跑一遍端到端冒烟测试（CLI 路径）。
 # 用法： pwsh -File tools\smoke.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -16,9 +16,9 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 Write-Host "`n=== 1) help"
 & $dotnet $cli --help
 
-Write-Host "`n=== 2) 端到端（抽取音轨 → 识别 → 断句 → 导出 srt/ass/vtt + 透明 webm）"
+Write-Host "`n=== 2) 端到端（抽取音轨 → 识别 → 断句 → 导出 srt/ass/vtt + 透明 mkv）"
 & $dotnet $cli --input $clip --out (Join-Path $out 'clip') --model (Join-Path $modelDir 'ggml-tiny.bin') `
-    --format srt,ass,vtt --overlay webm --width 1280 --height 720 --fps 30 --waveform
+    --format srt,ass,vtt --overlay mkv --width 1280 --height 720 --fps 30 --waveform
 
 Write-Host "`n=== 3) 产物"
 Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize

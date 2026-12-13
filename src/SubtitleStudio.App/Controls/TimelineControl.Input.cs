@@ -181,7 +181,7 @@ public sealed partial class TimelineControl
         return true;
     }
 
-    /// <summary>相邻字幕的边界：拖过去会重叠，所以在这里就把活动范围夹死。</summary>
+    /// <summary>相邻字幕与媒体边界：拖过去会重叠或越出总时长，所以在这里把活动范围夹死。</summary>
     private void ClampCueDragRange(AppState state, CueItem cue)
     {
         _cueMinStart = state.Cues
@@ -189,10 +189,12 @@ public sealed partial class TimelineControl
             .Select(c => c.End)
             .DefaultIfEmpty(0)
             .Max();
-        _cueMaxEnd = state.Cues
+        var nextStart = state.Cues
             .Where(c => !ReferenceEquals(c, cue) && c.Start > cue.Start)
             .Select(c => (double?)c.Start)
-            .Min() ?? double.MaxValue;
+            .Min();
+        var mediaMax = state.Duration > 0 ? state.Duration : double.MaxValue;
+        _cueMaxEnd = nextStart is { } ns ? Math.Min(ns, mediaMax) : mediaMax;
     }
 
     /// <summary>空白处按下 / 拖动 = 移动播放头。</summary>

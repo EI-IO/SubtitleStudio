@@ -68,8 +68,12 @@ public static class ModelCatalog
         }
     }
 
-    /// <summary>安装目录是否可写：MSIX 包和受保护的安装目录都写不进去。</summary>
-    private static bool CanWriteNextToExe()
+    private static readonly Lazy<bool> WritableNextToExe = new(ProbeNextToExe);
+
+    /// <summary>安装目录是否可写：MSIX 包和受保护的安装目录都写不进去（只探测一次）。</summary>
+    private static bool CanWriteNextToExe() => WritableNextToExe.Value;
+
+    private static bool ProbeNextToExe()
     {
         try
         {

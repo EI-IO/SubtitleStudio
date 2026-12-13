@@ -527,6 +527,7 @@ public sealed partial class AppState
         if (!Tracks.Remove(track))
             return Tracks.Count;
 
+        MarkDirty();
         if (ReferenceEquals(SelectedTrack, track))
         {
             SelectedTrack = Tracks.FirstOrDefault();

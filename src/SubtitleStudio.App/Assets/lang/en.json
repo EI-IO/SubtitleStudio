@@ -350,7 +350,7 @@
     "Track.Recognizing": "Recognizing…",
     "Track.Stopped": "Stopped",
     "Track.Waiting": "Waiting",
-    "Tracks.Clear.Message": "Clear {1} subtitle(s) of {0}? This cannot be undone.",
+    "Tracks.Clear.Message": "Clear {1} subtitle(s) of {0}? (You can undo this with Ctrl+Z.)",
     "Tracks.Clear.Title": "Clear subtitles",
     "Tracks.Clear.Yes": "Clear",
     "Tracks.Delete.Cancel": "Cancel",

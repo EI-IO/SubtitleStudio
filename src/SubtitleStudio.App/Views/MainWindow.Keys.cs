@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using SubtitleStudio.App.Services;
 
 namespace SubtitleStudio.App.Views;
@@ -20,8 +22,8 @@ public partial class MainWindow
         if (e.Handled || State is not { } state)
             return;
 
-        // 正在打字 / 正在操作控件：把键交回去
-        if (e.Source is TextBox or ComboBox or Button or Slider or CheckBox)
+        // 正在打字 / 正在操作控件（包括复合控件内部模板子元素）：把键交回去
+        if (IsInputControl(e.Source as Visual) || IsInputControl(FocusManager?.GetFocusedElement() as Visual))
             return;
 
         var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -92,5 +94,16 @@ public partial class MainWindow
         }
 
         e.Handled = true;
+    }
+
+    private static bool IsInputControl(Visual? visual)
+    {
+        for (var v = visual; v is not null; v = v.GetVisualParent())
+        {
+            if (v is TextBox or NumericUpDown or ComboBox or Button or Slider or CheckBox)
+                return true;
+        }
+
+        return false;
     }
 }

@@ -58,18 +58,19 @@ public static class WhisperRuntimeDownloader
         }
     }
 
+    private static int _running;
+
     /// <summary>同时只允许一个下载任务。</summary>
-    public static bool IsRunning { get; private set; }
+    public static bool IsRunning => Volatile.Read(ref _running) == 1;
 
     /// <summary>下载并解包到 <see cref="WhisperRuntimeInfo.InstallDirectory"/>；成功返回 true。</summary>
     public static async Task<bool> DownloadAsync(
         IProgress<RuntimeDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        if (IsRunning)
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
             return false;
 
-        IsRunning = true;
         var errors = new List<string>();
 
         try
@@ -110,7 +111,7 @@ public static class WhisperRuntimeDownloader
         }
         finally
         {
-            IsRunning = false;
+            Volatile.Write(ref _running, 0);
         }
     }
 

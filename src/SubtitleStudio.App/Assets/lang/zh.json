@@ -350,7 +350,7 @@
     "Track.Recognizing": "识别中…",
     "Track.Stopped": "已停止",
     "Track.Waiting": "等待识别",
-    "Tracks.Clear.Message": "要清空 {0} 的 {1} 条字幕吗？清空后不可恢复。",
+    "Tracks.Clear.Message": "要清空 {0} 的 {1} 条字幕吗？（可通过撤销恢复）",
     "Tracks.Clear.Title": "清空字幕",
     "Tracks.Clear.Yes": "清空",
     "Tracks.Delete.Cancel": "取消",

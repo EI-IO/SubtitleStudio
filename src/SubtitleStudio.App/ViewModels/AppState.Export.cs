@@ -14,15 +14,17 @@ public sealed partial class AppState
     /// <summary>整批叠加视频导出用；托盘退出时取消它，ffmpeg 被杀掉，半成品也删掉。</summary>
     private CancellationTokenSource? _exportCts;
 
-    /// <summary>单条音轨导出用；同样能在托盘退出时立刻取消。</summary>
-    private CancellationTokenSource? _trackAudioCts;
+    /// <summary>单条音轨导出列表：每条导出各有 CTS/Task，互不覆盖、都能被统一取消与等待。</summary>
+    private readonly List<(CancellationTokenSource Cts, Task Task)> _trackAudioRuns = new();
 
     /// <summary>托盘退出时挂起的取消+清理任务；切工程前先等它收尾。</summary>
     private Task? _abortTask;
 
-    /// <summary>正在跑的整批导出 / 单轨音频导出；取消时要等它们真的退出再清缓存。</summary>
+    /// <summary>正在跑的整批导出；取消时要等它们真的退出再清缓存。</summary>
     private Task? _exportTask;
-    private Task? _trackAudioTask;
+
+    /// <summary>等待托盘清理结束（供直开文件模式安全退出使用）。</summary>
+    public Task WaitAbortCleanupAsync() => _abortTask ?? Task.CompletedTask;
 
     /// <summary>勾选了「导出」且真的识别出字幕的音轨。</summary>
     private List<TrackItem> ExportTargets() =>
@@ -230,31 +232,39 @@ public sealed partial class AppState
     /// <summary>把单条音轨原样导出成音频文件（默认 m4a）。</summary>
     public Task ExportTrackAudioAsync(TrackItem track, string extension = AudioExporter.DefaultExtension)
     {
-        _trackAudioTask = ExportTrackAudioCoreAsync(track, extension);
-        return _trackAudioTask;
+        var cts = new CancellationTokenSource();
+        var task = ExportTrackAudioCoreAsync(track, extension, cts);
+        _trackAudioRuns.Add((cts, task));
+        return task;
     }
 
-    private async Task ExportTrackAudioCoreAsync(TrackItem track, string extension)
+    private async Task ExportTrackAudioCoreAsync(TrackItem track, string extension, CancellationTokenSource cts)
     {
         if (track.IsExportingAudio)
+        {
+            cts.Dispose();
             return;
+        }
 
         // 空工程 / 素材没有音轨 / 素材文件已经不在了：直接说明白，不要拿空路径去调 ffmpeg
         if (Media is null)
         {
             Status = Loc.T("Export.AudioNoMedia");
+            cts.Dispose();
             return;
         }
 
         if (!File.Exists(Media.Path))
         {
             Status = Loc.T("Status.NoPlayableMedia");
+            cts.Dispose();
             return;
         }
 
         if (!Media.HasAudio)
         {
             Status = Loc.T("Export.AudioNoStream");
+            cts.Dispose();
             return;
         }
 
@@ -262,19 +272,21 @@ public sealed partial class AppState
         if (track.Info.Index < 0)
         {
             Status = Loc.T("Export.AudioNoStream");
+            cts.Dispose();
             return;
         }
 
         var dir = await PickExportFolderAsync();
         if (dir is null)
+        {
+            cts.Dispose();
             return;
+        }
 
         var ext = extension.StartsWith('.') ? extension : "." + extension;
         var name = ExportStem() + (Tracks.Count > 1 ? $"-t{track.Number}" : string.Empty) + ext;
         var output = Path.Combine(dir, name);
 
-        var cts = new CancellationTokenSource();
-        _trackAudioCts = cts;
         var generation = _projectGeneration;
 
         try
@@ -323,8 +335,7 @@ public sealed partial class AppState
         }
         finally
         {
-            if (ReferenceEquals(_trackAudioCts, cts))
-                _trackAudioCts = null;
+            _trackAudioRuns.RemoveAll(r => ReferenceEquals(r.Cts, cts));
             cts.Dispose();
         }
     }
@@ -342,13 +353,18 @@ public sealed partial class AppState
     private async Task AbortCoreAsync()
     {
         CancelRecognition();
+        CancelWaveform();
         _exportCts?.Cancel();
-        _trackAudioCts?.Cancel();
+        foreach (var (cts, _) in _trackAudioRuns.ToList())
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
 
         // 不在这里清 track.AudioProgress：导出任务自己的 catch/finally 会清，
         // 提前清会让 WaitForIdleAsync 误判空闲，旧任务的取消收尾就会写进新工程。
         // 取消后还要等它们真的退出：不然切工程时 IsExportingAudio 仍为 true，刚点的切换会被拒。
-        var pendingExports = new[] { _exportTask, _trackAudioTask }
+        var pendingExports = _trackAudioRuns.Select(r => r.Task)
+            .Append(_exportTask)
             .Where(t => t is { IsCompleted: false })
             .Cast<Task>()
             .ToArray();
@@ -395,7 +411,7 @@ public sealed partial class AppState
     }
 
     /// <summary>多个区域依次拼接：每段区域从上一段的结尾接着排，导出一条完整字幕文件。</summary>
-    private static List<SubtitleCue> MergeRegions(IReadOnlyList<SubtitleCue> cues,
+    internal static List<SubtitleCue> MergeRegions(IReadOnlyList<SubtitleCue> cues,
         IReadOnlyList<(double Start, double End)> windows)
     {
         var result = new List<SubtitleCue>();
@@ -420,7 +436,7 @@ public sealed partial class AppState
     }
 
     /// <summary>把字幕裁到窗口内，并把时间轴挪到 0：片段第 0 秒就是窗口起点。</summary>
-    private static List<SubtitleCue> ClipCues(IReadOnlyList<SubtitleCue> cues, double start, double end)
+    internal static List<SubtitleCue> ClipCues(IReadOnlyList<SubtitleCue> cues, double start, double end)
     {
         var list = new List<SubtitleCue>();
         foreach (var cue in cues)
@@ -528,8 +544,6 @@ public sealed partial class AppState
         throw new IOException(Loc.T("Export.NoWritableDir", dir, cause.Explain));
     }
 
-    private string? _lastWriteError;
-
     private bool CanWrite(string dir)
     {
         try
@@ -540,9 +554,8 @@ public sealed partial class AppState
             File.Delete(probe);
             return true;
         }
-        catch (Exception ex)
+        catch
         {
-            _lastWriteError = ex.Message;
             return false;
         }
     }

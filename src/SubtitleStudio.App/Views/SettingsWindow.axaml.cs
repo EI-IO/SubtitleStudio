@@ -31,6 +31,9 @@ public partial class SettingsWindow : Window
     /// <summary>详情面板里正在编辑的自定义提供商（_settings 的副本里的那个实例）。</summary>
     private CustomProvider? _editingCustom;
 
+    private CancellationTokenSource? _gpuDownloadCts;
+    private bool _isClosed;
+
     public SettingsWindow()
     {
         InitializeComponent();
@@ -660,11 +663,11 @@ public partial class SettingsWindow : Window
             request.Content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json");
 
             using var response = await http.SendAsync(request);
-            var body = await response.Content.ReadAsStringAsync();
-            var ok = response.IsSuccessStatusCode && body.Contains("\"code\":10000", StringComparison.Ordinal);
+            var responseBody = await response.Content.ReadAsStringAsync();
+            var ok = response.IsSuccessStatusCode && IsTeleAiSuccess(responseBody);
             TeleAiStatus.Text = ok
                 ? Loc.T("Settings.Status.TeleOk")
-                : Loc.T("Settings.Status.TeleFailed", (int)response.StatusCode, Trim(body, 160));
+                : Loc.T("Settings.Status.TeleFailed", (int)response.StatusCode, Trim(responseBody, 160));
         }
         catch (Exception ex)
         {
@@ -673,6 +676,21 @@ public partial class SettingsWindow : Window
         finally
         {
             TestTeleAiButton.IsEnabled = true;
+        }
+    }
+
+    private static bool IsTeleAiSuccess(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (!doc.RootElement.TryGetProperty("code", out var codeEl) || !codeEl.TryGetInt32(out var code))
+                return false;
+            return code is 0 or 10000 or 101;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -688,6 +706,10 @@ public partial class SettingsWindow : Window
     /// <summary>「写了就不管」：不管怎么关（完成按钮、右上角 ×），改动都自动落盘。</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        _isClosed = true;
+        _gpuDownloadCts?.Cancel();
+        _gpuDownloadCts?.Dispose();
+        _gpuDownloadCts = null;
         CommitAll();
         base.OnClosing(e);
     }
@@ -698,12 +720,19 @@ public partial class SettingsWindow : Window
         if (WhisperRuntimeDownloader.IsRunning)
             return;
 
+        _gpuDownloadCts?.Cancel();
+        _gpuDownloadCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _gpuDownloadCts = cts;
+
         GpuDownloadButton.IsEnabled = false;
         GpuDownloadStatus.IsVisible = true;
         GpuDownloadStatus.Text = Loc.T("Settings.Gpu.Downloading");
 
         var progress = new Progress<RuntimeDownloadProgress>(p =>
         {
+            if (_isClosed)
+                return;
             GpuDownloadStatus.Text = p.Total > 0
                 ? Loc.T("Settings.Gpu.DownloadingProgress", p.Fraction)
                 : Loc.T("Settings.Gpu.DownloadingUnknown", p.Received / 1048576.0);
@@ -711,24 +740,35 @@ public partial class SettingsWindow : Window
 
         try
         {
-            if (await WhisperRuntimeDownloader.DownloadAsync(progress))
+            if (await WhisperRuntimeDownloader.DownloadAsync(progress, cts.Token))
             {
+                if (_isClosed)
+                    return;
                 GpuCheck.IsChecked = true;
                 GpuDownloadButton.IsVisible = false;
                 GpuDownloadStatus.Text = Loc.T("Settings.Gpu.Downloaded");
             }
-            else
+            else if (!_isClosed)
             {
                 GpuDownloadStatus.Text = Loc.T("Settings.Gpu.DownloadFailed", Loc.T("Settings.Gpu.DownloadEmpty"));
             }
         }
+        catch (OperationCanceledException)
+        {
+            // 关闭窗口主动取消
+        }
         catch (Exception ex)
         {
-            GpuDownloadStatus.Text = Loc.T("Settings.Gpu.DownloadFailed", ex.Message);
+            if (!_isClosed)
+                GpuDownloadStatus.Text = Loc.T("Settings.Gpu.DownloadFailed", ex.Message);
         }
         finally
         {
-            GpuDownloadButton.IsEnabled = true;
+            if (!_isClosed)
+                GpuDownloadButton.IsEnabled = true;
+            if (ReferenceEquals(_gpuDownloadCts, cts))
+                _gpuDownloadCts = null;
+            cts.Dispose();
         }
     }
 

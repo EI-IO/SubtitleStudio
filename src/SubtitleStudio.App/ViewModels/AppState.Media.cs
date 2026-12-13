@@ -15,10 +15,18 @@ public sealed partial class AppState
             await LoadMediaAsync(path);
     }
 
+    private CancellationTokenSource? _waveformCts;
+
     public async Task LoadMediaAsync(string path)
     {
         if (IsBusy)
             return;
+
+        if (IsExporting || Tracks.Any(t => t.IsExportingAudio))
+        {
+            Status = Loc.T("Project.Busy");
+            return;
+        }
 
         try
         {
@@ -40,6 +48,8 @@ public sealed partial class AppState
             var info = await MediaProbe.ProbeAsync(path);
             Media = info;
             ResetTracks();
+            ClearUndo();
+            HasRecognized = false;
             FitZoom();
             SchedulePreview();
 
@@ -52,14 +62,15 @@ public sealed partial class AppState
             BuildTracks(info);
             SelectedTrack = Tracks[0];
             // 新文件不自动识别：由用户点「开始识别」来启动（只跑勾选的音轨）
-            HasRecognized = false;
             Status = Loc.T("Status.MediaLoaded", DescribeMedia(info), Tracks.Count);
 
-            // 波形是后台任务，不挡住界面
+            // 波形是后台任务，不挡住界面；用独立 CTS 管理以便切素材/退出时取消
             IsBusy = false;
             BusyText = string.Empty;
+            var waveCts = new CancellationTokenSource();
+            _waveformCts = waveCts;
             foreach (var track in Tracks)
-                _ = LoadWaveformAsync(path, track, info.DurationSeconds);
+                _ = LoadWaveformAsync(path, track, info.DurationSeconds, waveCts.Token);
 
             // 导入就把音轨抽出来：识别直接复用，用户也立刻看到「音轨已就绪」
             PrepareAudio(info);
@@ -83,8 +94,16 @@ public sealed partial class AppState
         return Loc.T("Media.Summary", info.DisplayName, size, info.DurationSeconds);
     }
 
+    private void CancelWaveform()
+    {
+        _waveformCts?.Cancel();
+        _waveformCts?.Dispose();
+        _waveformCts = null;
+    }
+
     private void ResetTracks()
     {
+        CancelWaveform();
         ClearPreparedAudio();
         Tracks.Clear();
         SelectedTrack = null;
@@ -102,13 +121,16 @@ public sealed partial class AppState
             Tracks.Add(new TrackItem(new AudioStreamInfo(info.AudioStreamIndex, 1, "audio", 0, null, null)));
     }
 
-    private async Task LoadWaveformAsync(string path, TrackItem track, double duration)
+    private async Task LoadWaveformAsync(string path, TrackItem track, double duration, CancellationToken token)
     {
         try
         {
             var wave = await Task.Run(() => WaveformBuilder.BuildAsync(
                 path, duration, peaksPerSecond: 100, progress: null,
-                cancellationToken: default, audioStreamIndex: track.Info.Index));
+                cancellationToken: token, audioStreamIndex: track.Info.Index), token);
+
+            if (token.IsCancellationRequested)
+                return;
 
             track.Waveform = wave;
             if (ReferenceEquals(track, SelectedTrack))

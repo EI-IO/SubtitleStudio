@@ -20,6 +20,7 @@ public sealed partial class AppState
 
     public void Initialize()
     {
+        _previewTimer?.Stop();
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         _previewTimer.Tick += (_, _) =>
         {

@@ -35,6 +35,9 @@ public partial class MainWindow : Window
     /// <summary>保存确认框正开着，别被第二次关窗请求再弹一遍。</summary>
     private bool _prompting;
 
+    /// <summary>OnOpened 每次 Show() 都会再触发，一次性初始化逻辑只跑一次。</summary>
+    private bool _openedOnce;
+
     /// <summary>编辑窗口要交回项目管理器了；App 负责弹管理器、再决定打开哪个工程。</summary>
     public event EventHandler? ReturnToManager;
 
@@ -49,6 +52,11 @@ public partial class MainWindow : Window
         // 语言一变就刷新下拉项（XAML 文案由 Loc 的 DynamicResource 自己更新）
         Loc.Changed += BuildLanguageBox;
         Loc.Changed += RefreshTrayText;
+        Closed += (_, _) =>
+        {
+            Loc.Changed -= BuildLanguageBox;
+            Loc.Changed -= RefreshTrayText;
+        };
         BuildLanguageBox();
 
         // 校对快捷键走隧道阶段：面板里的按钮/列表不会先吃掉空格和方向键
@@ -85,9 +93,13 @@ public partial class MainWindow : Window
 
     private AppState? State => DataContext as AppState;
 
-    protected override async void OnOpened(EventArgs e)
+    protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+
+        if (_openedOnce)
+            return;
+        _openedOnce = true;
 
         if (!_placementRestored)
             FitToScreen();
@@ -104,11 +116,6 @@ public partial class MainWindow : Window
         DockChrome.StartCleanup(this);
         state.Initialize();
         ReportLanguagePackProblems(state);
-
-        // slim 版不带 ffmpeg：启动就先提醒，避免用户拖进视频后才看到一句报错。
-        // 带启动文件时由 LoadMediaAsync 负责提示，免得连着弹两次
-        if (string.IsNullOrWhiteSpace(StartupFile) && !await FfmpegSetup.PromptAsync(this))
-            state.Status = Loc.T("Status.FfmpegMissing");
 
         if (!string.IsNullOrWhiteSpace(StartupFile))
             UiActions.SafeRun(Loc.T("Error.OpenFile"), () => state.LoadMediaAsync(StartupFile), state);
