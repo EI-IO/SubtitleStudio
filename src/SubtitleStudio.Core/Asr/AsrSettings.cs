@@ -100,6 +100,9 @@ public sealed class AsrSettings
     /// <summary>Backend = Custom 时用哪家；指向 <see cref="CustomProviders"/> 里的 Id。</summary>
     public string? CustomProviderId { get; set; }
 
+    /// <summary>改过的快捷键：动作名 → 键位文本（如 Ctrl+Z）；缺的用默认值。</summary>
+    public Dictionary<string, string> Shortcuts { get; set; } = new();
+
     /// <summary>界面语言代码（zh / en / lang 目录里的包）。null 表示还没选过，首次启动会弹语言选择窗。</summary>
     public string? Language { get; set; }
 
@@ -149,6 +152,7 @@ public sealed class AsrSettings
         CustomProviders = CustomProviders.Select(p => p.Clone()).ToList(),
         CustomProviderId = CustomProviderId,
         Language = Language,
+        Shortcuts = new Dictionary<string, string>(Shortcuts),
         WindowX = WindowX,
         WindowY = WindowY,
         WindowWidth = WindowWidth,

@@ -118,6 +118,7 @@ You can also add your own OpenAI-compatible speech recognition service: give it 
 Each row shows the subtitle's midpoint time and an editable text box. Typing updates the preview and the timeline immediately.
 
 Use **Clear** in the panel header to remove all subtitles from the current track (with confirmation).
+Above **Clear** is **Keyboard shortcuts**: it lists every editing shortcut (play/pause, previous/next subtitle, nudging times, undo/redo and more). Click a key, press the new one (Esc cancels); the change is saved to the settings file right away and survives restarts. Hold Shift for coarse timing steps (0.5 s), otherwise 0.05 s.
 
 ### Timeline
 

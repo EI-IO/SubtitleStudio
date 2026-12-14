@@ -13,6 +13,14 @@ public partial class SubtitleListView : UserControl
         InitializeComponent();
     }
 
+    private async void OnShortcutsClick(object? sender, RoutedEventArgs e)
+    {
+        if (Dialogs.OwnerOf(this) is not { } owner)
+            return;
+
+        await ShortcutsWindow.ShowAsync(owner);
+    }
+
     private void OnClearClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not SubtitleListViewModel vm)

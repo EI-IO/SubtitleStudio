@@ -8,6 +8,7 @@ namespace SubtitleStudio.App.Views;
 
 /// <summary>
 /// 校对快捷键：播放/暂停、上下选条、左右微调时间、删除、跳转、撤销重做。
+/// 键位由 <see cref="Shortcuts"/> 统一管理（用户可在「快捷键」面板里改）。
 /// 走隧道阶段（AddHandler 在构造里挂），面板里的按钮和列表不会先把空格、方向键吃掉；
 /// 焦点落在可输入的控件上时全部让路。
 /// </summary>
@@ -26,67 +27,58 @@ public partial class MainWindow
         if (IsInputControl(e.Source as Visual) || IsInputControl(FocusManager?.GetFocusedElement() as Visual))
             return;
 
-        var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var action = Shortcuts.Match(e.Key, e.KeyModifiers);
+        if (action is null)
+            return;
+
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var step = shift ? NudgeCoarse : NudgeFine;
 
-        switch (e.Key)
+        switch (action)
         {
-            case Key.Space when !control && !alt:
+            case ShortcutAction.TogglePlay:
                 UiActions.SafeRun(Loc.T("Error.Playback"), () => state.TogglePlayAsync(), state);
                 break;
 
-            case Key.Up when !control && !alt:
+            case ShortcutAction.PreviousCue:
                 state.SelectRelativeCue(-1);
                 break;
 
-            case Key.Down when !control && !alt:
+            case ShortcutAction.NextCue:
                 state.SelectRelativeCue(1);
                 break;
 
-            case Key.Left when control:
-                state.Undo();
-                break;
-
-            case Key.Right when control:
-                state.Redo();
-                break;
-
-            case Key.Left when alt:
-                state.NudgeSelectedCueEnd(-step);
-                break;
-
-            case Key.Right when alt:
-                state.NudgeSelectedCueEnd(step);
-                break;
-
-            case Key.Left:
+            case ShortcutAction.NudgeEarlier:
                 state.NudgeSelectedCue(-step);
                 break;
 
-            case Key.Right:
+            case ShortcutAction.NudgeLater:
                 state.NudgeSelectedCue(step);
                 break;
 
-            case Key.Enter when !control && !alt:
+            case ShortcutAction.NudgeEndEarlier:
+                state.NudgeSelectedCueEnd(-step);
+                break;
+
+            case ShortcutAction.NudgeEndLater:
+                state.NudgeSelectedCueEnd(step);
+                break;
+
+            case ShortcutAction.Undo:
+                state.Undo();
+                break;
+
+            case ShortcutAction.Redo:
+                state.Redo();
+                break;
+
+            case ShortcutAction.SeekToCueStart:
                 state.SeekToSelectedCue();
                 break;
 
-            case Key.Delete when !control && !alt:
+            case ShortcutAction.DeleteCue:
                 if (!state.RemoveSelectedCue())
                     return;
-                break;
-
-            case Key.Z when control:
-                if (shift)
-                    state.Redo();
-                else
-                    state.Undo();
-                break;
-
-            case Key.Y when control:
-                state.Redo();
                 break;
 
             default:
@@ -107,3 +99,4 @@ public partial class MainWindow
         return false;
     }
 }
+
