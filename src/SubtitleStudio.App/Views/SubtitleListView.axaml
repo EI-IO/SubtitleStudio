@@ -8,9 +8,6 @@
       <Button Grid.Column="1" Content="{DynamicResource L.Common.Clear}" Click="OnClearClick" Padding="8,2" FontSize="11" />
     </Grid>
 
-    <TextBlock DockPanel.Dock="Bottom" Margin="2,6,2,0" FontSize="11" Foreground="#6F7686"
-               Text="{DynamicResource L.SubtitleList.Hint}" TextWrapping="Wrap" />
-
     <ListBox ItemsSource="{Binding State.Cues}"
              SelectedItem="{Binding State.SelectedCue, Mode=TwoWay}"
              Background="Transparent"

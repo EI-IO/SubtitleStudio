@@ -140,6 +140,10 @@ public partial class App : Application
                         continue;
                     }
 
+                    // 从管理器拖进来的文件：工程建好后直接载入素材，导入时就会开始抽音轨
+                    if (choice.MediaPath is { Length: > 0 } droppedPath)
+                        await state.LoadMediaAsync(droppedPath);
+
                     // 等用户关掉这个工程（关闭时先问保存，确认后再发 ReturnToManager）；
                     // 载入期间就关掉的话 waiter 已经完成，这里不会阻塞
                     await waiter.Task;

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -19,7 +20,7 @@ public enum ProjectManagerAction
 }
 
 /// <summary>新建 / 打开哪个工程；Id 为空时表示还没存过。</summary>
-public sealed record ProjectManagerResult(ProjectManagerAction Action, string? Id, string? Name);
+public sealed record ProjectManagerResult(ProjectManagerAction Action, string? Id, string? Name, string? MediaPath = null);
 
 /// <summary>
 /// 项目管理器：列出本机保存过的工程。双击打开，右键重命名 / 删除，
@@ -50,6 +51,28 @@ public partial class ProjectManagerWindow : Window
         // 用隧道阶段 + handledEventsToo 才能知道这次按下到底落在工程项上还是空白处。
         ProjectList.AddHandler(InputElement.PointerPressedEvent, OnListPointerPressed,
             RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        // 直接把视频/音频拖进管理器：按文件名新建工程，进入工程后立刻开始抽音轨
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+        DragDrop.SetAllowDrop(this, true);
+    }
+
+    /// <summary>拖着文件进来时给个「可以放」的光标。</summary>
+    private void OnDragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+
+    /// <summary>拖进来的文件就是新工程的素材，工程名取不带后缀的文件名。</summary>
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetFiles()?.FirstOrDefault()?.TryGetLocalPath() is not { Length: > 0 } path)
+            return;
+
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        Finish(new ProjectManagerResult(ProjectManagerAction.New, null, name, path));
     }
 
     /// <summary>启动时单独显示（不挂在还没露面的主窗口上）；返回 null 表示用户直接关掉了窗口。</summary>

@@ -34,7 +34,7 @@ The Releases page offers four packages:
 
 ## Projects
 
-The project manager opens first at every start: it lists the projects saved on this machine, and double-clicking one opens it. The **New project** button at the bottom of the list creates a project; rename and delete live in the right-click menu, and renaming edits the name in place (Enter confirms, Esc cancels). Closing the project manager without picking anything quits the app.
+The project manager opens first at every start: it lists the projects saved on this machine, and double-clicking one opens it. The **New project** button at the bottom of the list creates a project; rename and delete live in the right-click menu, and renaming edits the name in place (Enter confirms, Esc cancels). Dropping a video or audio file onto the window creates a project named after the file and starts extracting its audio right away. Closing the project manager without picking anything quits the app.
 
 A project remembers the media path, the subtitles of every audio track and the subtitle style; it lives as a `.ssproj` file under `%LOCALAPPDATA%\SubtitleStudio\projects`. On the very first run you pick the interface language before the project manager appears.
 
