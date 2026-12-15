@@ -86,6 +86,10 @@ public sealed partial class AppState : ObservableObject
     [ObservableProperty] private CueStyle _style = CueStyle.Default;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _status = Loc.T("Status.Ready");
+    private bool _showingCredentialPrompt;
+
+    // 别处改了状态栏文案（识别进度、加载文件等）就不算还挂着「缺 Key」提示了
+    partial void OnStatusChanged(string value) => _showingCredentialPrompt = false;
     [ObservableProperty] private string _busyText = string.Empty;
     [ObservableProperty] private double _progress;
     [ObservableProperty] private bool _isExporting;
@@ -235,6 +239,7 @@ public sealed partial class AppState : ObservableObject
         SaveSettings();
         Backend = AsrBackend.Local;
         // 模型名已经显示在模型菜单按钮上了，状态栏不再重复一遍
+        UpdateCredentialStatus(AsrBackend.Local);
         AudioInfo = Loc.T("AudioInfo.LocalWhisper", model.Display);
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -249,8 +254,28 @@ public sealed partial class AppState : ObservableObject
 
         AudioInfo = DescribeBackend();
 
+        UpdateCredentialStatus(backend);
+    }
+
+    /// <summary>
+    /// 当前后端缺凭证就提示去设置里填 Key；补好 Key 或切到已就绪的后端后，
+    /// 把之前那句提示收掉，别一直留在状态栏里。
+    /// </summary>
+    private void UpdateCredentialStatus(AsrBackend backend)
+    {
         if (!Settings.IsReady(backend))
+        {
             Status = Loc.T("Status.NeedCredential", MissingHintText(backend));
+            _showingCredentialPrompt = true;
+            return;
+        }
+
+        if (!_showingCredentialPrompt)
+            return;
+
+        Status = Media is null
+            ? Loc.T("Status.Ready")
+            : Loc.T("Status.CredentialReady");
     }
 
     /// <summary>缺凭证的提示（Core 那边是中文，这里按当前语言重说一遍）。</summary>
@@ -271,8 +296,7 @@ public sealed partial class AppState : ObservableObject
         Settings.CustomProviderId = provider.Id;
         SaveSettings();
         Backend = AsrBackend.Custom;
-        if (!Settings.IsReady(AsrBackend.Custom))
-            Status = Loc.T("Status.NeedCredential", MissingHintText(AsrBackend.Custom));
+        UpdateCredentialStatus(AsrBackend.Custom);
         AudioInfo = DescribeBackend();
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -330,6 +354,7 @@ public sealed partial class AppState : ObservableObject
         Settings.SiliconFlowModel = model.Id;
         SaveSettings();
         Backend = AsrBackend.SiliconFlow;
+        UpdateCredentialStatus(AsrBackend.SiliconFlow);
         AudioInfo = Loc.T("AudioInfo.Silicon", ShortModel(model.Id));
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -342,8 +367,7 @@ public sealed partial class AppState : ObservableObject
         Settings.Backend = AsrBackend.TeleAi;
         SaveSettings();
         Backend = AsrBackend.TeleAi;
-        if (!Settings.IsReady(AsrBackend.TeleAi))
-            Status = Loc.T("Status.NeedCredential", MissingHintText(AsrBackend.TeleAi));
+        UpdateCredentialStatus(AsrBackend.TeleAi);
         AudioInfo = Loc.T("AudioInfo.TeleAi");
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -393,8 +417,7 @@ public sealed partial class AppState : ObservableObject
         Backend = Settings.Backend;
         RefreshModels();
         OnPropertyChanged(nameof(ModelLabel));
-        if (!Settings.IsReady(Backend))
-            Status = Loc.T("Status.NeedCredential", MissingHintText(Backend));
+        UpdateCredentialStatus(Backend);
         AudioInfo = DescribeBackend();
     }
 

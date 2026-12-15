@@ -238,6 +238,7 @@
     "Settings.Title": "Settings",
     "Status.AlreadyAdmin": "Already running as administrator — try a writable folder",
     "Status.Cleared": "{0} · subtitles cleared",
+    "Status.CredentialReady": "Key saved — click “Start recognition”",
     "Status.Elevated": "Restarted as administrator",
     "Status.ElevationCancelled": "Elevation was cancelled",
     "Status.ErrorCopied": "Error copied to the clipboard",
