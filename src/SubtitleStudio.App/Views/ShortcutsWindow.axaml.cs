@@ -119,10 +119,10 @@ public partial class ShortcutsWindow : Window
 
     private void OnResetAll(object? sender, RoutedEventArgs e)
     {
+        // 静默恢复，不弹提示
         Shortcuts.ResetAll();
+        NoticeText.IsVisible = false;
         EndCapture();
-        NoticeText.Text = Loc.T("Shortcuts.ResetDone");
-        NoticeText.IsVisible = true;
     }
 
     private void OnDone(object? sender, RoutedEventArgs e) => Close();

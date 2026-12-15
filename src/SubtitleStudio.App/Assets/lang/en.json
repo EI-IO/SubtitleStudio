@@ -296,7 +296,6 @@
     "Shortcuts.Press": "Press a shortcut…",
     "Shortcuts.Conflict": "“{0}” already uses {1} — pick another key.",
     "Shortcuts.ResetAll": "Reset all",
-    "Shortcuts.ResetDone": "All shortcuts reset",
     "Shortcuts.Key.Space": "Space",
     "Shortcuts.Key.Enter": "Enter",
     "Shortcuts.Key.Delete": "Delete",

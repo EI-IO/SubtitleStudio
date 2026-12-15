@@ -296,7 +296,6 @@
     "Shortcuts.Press": "请按下快捷键…",
     "Shortcuts.Conflict": "「{0}」已经用了 {1}，换个键试试。",
     "Shortcuts.ResetAll": "全部恢复默认",
-    "Shortcuts.ResetDone": "已全部恢复默认",
     "Shortcuts.Key.Space": "空格",
     "Shortcuts.Key.Enter": "回车",
     "Shortcuts.Key.Delete": "删除",
