@@ -37,12 +37,14 @@ public static class AudioExtractor
             "-ar", SampleRate.ToString(CultureInfo.InvariantCulture)
         };
 
-        // 滤镜链放在编码参数前面：先将输入降到 16k 单声道再跑 highpass（去 80Hz 以下轰声）
+        // 滤镜链放在编码参数前面：先把输入降到 16k 单声道再跑 highpass（去 80Hz 以下轰声）
         // 和 afftdn（FFT 降噪，nf=-25 比默认略狠一点）。
-        // 不先 aformat 的话 afftdn 会按原始采样率/声道数（常见 48k 立体声）做 FFT，
+        // 不先降采样的话 afftdn 会按原始采样率/声道数（常见 48k 立体声）做 FFT，
         // 运算量翻几倍；统一到 16k 单声道后再降噪，结果格式本来就一样，但快不少。
+        // 下混要用 rematrix_maxval=1 归一化：输出端 -ac 1 的下混系数是 0.5+0.5，
+        // 而滤镜里默认下混（中间是浮点时）是 0.707+0.707，立体声会凭空大 3dB、大音量还会削波。
         if (denoise)
-            args.AddRange(new[] { "-af", "aformat=sample_rates=16000:channel_layouts=mono,highpass=f=80,afftdn=nf=-25" });
+            args.AddRange(new[] { "-af", "aresample=16000:out_chlayout=mono:rematrix_maxval=1.0,highpass=f=80,afftdn=nf=-25" });
 
         args.AddRange(new[]
         {
