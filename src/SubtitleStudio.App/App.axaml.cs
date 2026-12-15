@@ -41,19 +41,33 @@ public partial class App : Application
             var startupFile = desktop.Args?.FirstOrDefault(a => !a.StartsWith("-", StringComparison.Ordinal));
             if (!string.IsNullOrWhiteSpace(startupFile) && File.Exists(startupFile))
                 window.StartupFile = Path.GetFullPath(startupFile);
-            desktop.MainWindow = window;
-
-            // 每次 Show() 都会再触发 Opened：这套启动流程只能跑一次，否则会叠出多套管理器循环
-            var started = false;
-            window.Opened += async (_, _) =>
+            // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器：
+            // 这一路没有管理器循环，关窗时等托盘清理完再收尾退出
+            if (window.StartupFile is not null)
             {
-                if (started)
-                    return;
-                started = true;
-                // 第一次启动先选语言，选完再进项目管理器
+                window.ReturnToManager += async (_, _) =>
+                {
+                    await state.WaitAbortCleanupAsync();
+                    window.AllowCloseNow();
+                    window.Close();
+                };
+                desktop.MainWindow = window;
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
+            // 不预先把编辑窗口设成 MainWindow：Avalonia 启动时会直接把 MainWindow 显示出来，
+            // 那一瞬间就是开机先闪一下编辑窗口。等用户真的选了工程，再交给 lifetime 并显示。
+            base.OnFrameworkInitializationCompleted();
+            _ = StartWithoutProjectAsync();
+
+            // 启动流程：先选语言（首次），再进项目管理器循环；直到用户关掉管理器才退出。
+            async Task StartWithoutProjectAsync()
+            {
+                // 第一次启动先选语言，选完再进项目管理器。此时主窗口还没有露面，用独立的选择窗。
                 if (firstRun)
                 {
-                    var code = await LanguagePickerWindow.PickAsync(window);
+                    var code = await LanguagePickerWindow.PickAsync();
                     if (!string.IsNullOrWhiteSpace(code))
                     {
                         state.SetLanguage(code);
@@ -64,23 +78,6 @@ public partial class App : Application
                         state.PersistLanguage();
                     }
                 }
-
-                // 命令行直接带了文件（右键打开或自动化验证）就跳过项目管理器：
-                // 这一路没有管理器循环，关窗时等托盘清理完再收尾退出
-                if (window.StartupFile is not null)
-                {
-                    window.ReturnToManager += async (_, _) =>
-                    {
-                        await state.WaitAbortCleanupAsync();
-                        window.AllowCloseNow();
-                        window.Close();
-                    };
-
-                    return;
-                }
-
-                // 选工程之前先把主窗口藏起来：不然开机第一眼看到的是个空界面
-                window.Hide();
 
                 // 编辑窗口关掉后回管理器，直到用户把管理器关掉才真的退出
                 TaskCompletionSource? returnWaiter = null;
@@ -95,6 +92,7 @@ public partial class App : Application
                         // 项目管理器直接被关掉 = 退出软件
                         window.AllowCloseNow();
                         window.Close();
+                        desktop.Shutdown();
                         return;
                     }
 
@@ -104,6 +102,7 @@ public partial class App : Application
                     returnWaiter = waiter;
 
                     // 先亮出主窗口：大素材抽音轨要好几秒，别让人以为软件闪退了
+                    desktop.MainWindow = window;
                     window.Show();
                     window.Activate();
 
@@ -150,7 +149,9 @@ public partial class App : Application
                     returnWaiter = null;
                     window.Hide();
                 }
-            };
+            }
+
+            return;
         }
 
         base.OnFrameworkInitializationCompleted();

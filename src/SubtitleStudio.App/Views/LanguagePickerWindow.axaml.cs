@@ -19,11 +19,34 @@ public partial class LanguagePickerWindow : Window
         Build();
     }
 
-    /// <summary>在 owner 上模态显示，返回选中的语言代码；直接关窗返回 null。</summary>
-    public static async Task<string?> PickAsync(Window owner)
+    /// <summary>在 owner 上模态显示，返回选中的语言代码；owner 为 null 时独立显示（启动时主窗口还没露面）。</summary>
+    public static async Task<string?> PickAsync(Window? owner = null)
     {
         var picker = new LanguagePickerWindow();
-        return await picker.ShowDialog<string?>(owner);
+        if (owner is not null)
+        {
+            picker._dialog = true;
+            return await picker.ShowDialog<string?>(owner);
+        }
+
+        var closed = new TaskCompletionSource<string?>();
+        picker.Closed += (_, _) => closed.TrySetResult(picker._result);
+        picker.Show();
+        return await closed.Task;
+    }
+
+    private string? _result;
+    private bool _dialog;
+
+    private void Choose(string code)
+    {
+        if (_dialog)
+            Close(code);
+        else
+        {
+            _result = code;
+            Close();
+        }
     }
 
     private void Build()
@@ -54,7 +77,7 @@ public partial class LanguagePickerWindow : Window
                 button.Classes.Add("accent");
 
             var code = language.Code;
-            button.Click += (_, _) => Close(code);
+            button.Click += (_, _) => Choose(code);
             LanguageButtons.Children.Add(button);
         }
     }

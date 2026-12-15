@@ -382,7 +382,7 @@
     "Project.Delete.Title": "Delete project",
     "Project.Delete.Yes": "Delete",
     "Project.Empty": "Click \"New project\" below, or drop a file onto the window.",
-    "Project.Hint": "Double-click a project to open it; right-click to rename or delete. Drop a video or audio file here to start a new project.",
+    "Project.Hint": "Double-click a project to open it; right-click to rename or delete.",
     "Project.LoadFailed": "Could not read the project: the file is missing or damaged.",
     "Project.MediaFailed": "Could not load the media: {0}",
     "Project.MediaMissing": "The project's media file is missing: {0}",
