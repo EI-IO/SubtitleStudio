@@ -234,7 +234,7 @@ public sealed partial class AppState : ObservableObject
         Settings.LocalModelFile = Path.GetFileName(model.FullPath);
         SaveSettings();
         Backend = AsrBackend.Local;
-        Status = Loc.T("Label.LocalModelWithSize", model.Display, model.SizeLabel);
+        // 模型名已经显示在模型菜单按钮上了，状态栏不再重复一遍
         AudioInfo = Loc.T("AudioInfo.LocalWhisper", model.Display);
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -249,9 +249,8 @@ public sealed partial class AppState : ObservableObject
 
         AudioInfo = DescribeBackend();
 
-        Status = Settings.IsReady(backend)
-            ? ModelLabel
-            : Loc.T("Status.NeedCredential", MissingHintText(backend));
+        if (!Settings.IsReady(backend))
+            Status = Loc.T("Status.NeedCredential", MissingHintText(backend));
     }
 
     /// <summary>缺凭证的提示（Core 那边是中文，这里按当前语言重说一遍）。</summary>
@@ -272,7 +271,8 @@ public sealed partial class AppState : ObservableObject
         Settings.CustomProviderId = provider.Id;
         SaveSettings();
         Backend = AsrBackend.Custom;
-        Status = ModelLabel;
+        if (!Settings.IsReady(AsrBackend.Custom))
+            Status = Loc.T("Status.NeedCredential", MissingHintText(AsrBackend.Custom));
         AudioInfo = DescribeBackend();
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -330,7 +330,6 @@ public sealed partial class AppState : ObservableObject
         Settings.SiliconFlowModel = model.Id;
         SaveSettings();
         Backend = AsrBackend.SiliconFlow;
-        Status = ModelLabel;
         AudioInfo = Loc.T("AudioInfo.Silicon", ShortModel(model.Id));
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -343,7 +342,8 @@ public sealed partial class AppState : ObservableObject
         Settings.Backend = AsrBackend.TeleAi;
         SaveSettings();
         Backend = AsrBackend.TeleAi;
-        Status = ModelLabel;
+        if (!Settings.IsReady(AsrBackend.TeleAi))
+            Status = Loc.T("Status.NeedCredential", MissingHintText(AsrBackend.TeleAi));
         AudioInfo = Loc.T("AudioInfo.TeleAi");
         OnPropertyChanged(nameof(ModelLabel));
     }
@@ -393,7 +393,8 @@ public sealed partial class AppState : ObservableObject
         Backend = Settings.Backend;
         RefreshModels();
         OnPropertyChanged(nameof(ModelLabel));
-        Status = ModelLabel;
+        if (!Settings.IsReady(Backend))
+            Status = Loc.T("Status.NeedCredential", MissingHintText(Backend));
         AudioInfo = DescribeBackend();
     }
 
