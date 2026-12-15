@@ -381,7 +381,7 @@
     "Project.Delete.Message": "Delete project \"{0}\"? The project file will be removed permanently.",
     "Project.Delete.Title": "Delete project",
     "Project.Delete.Yes": "Delete",
-    "Project.Empty": "No projects yet. Click \"New project\" below to start.",
+    "Project.Empty": "Click \"New project\" below, or drop a file onto the window.",
     "Project.Hint": "Double-click a project to open it; right-click to rename or delete. Drop a video or audio file here to start a new project.",
     "Project.LoadFailed": "Could not read the project: the file is missing or damaged.",
     "Project.MediaFailed": "Could not load the media: {0}",
