@@ -1,4 +1,4 @@
-﻿# 打包成可直接双击运行的目录：dist\SubtitleStudio\
+# 打包成可直接双击运行的目录：dist\SubtitleStudio\
 #   full（默认）：自包含，目标机不需要装 .NET
 #   -Mode slim：框架依赖，需要目标机装 .NET 10 Desktop Runtime
 #   两种模式都附带 ffmpeg；加 -Zip 额外压一个 zip；
@@ -111,7 +111,7 @@ if (Test-Path $ffmpegBin) {
 }
 
 # GPU 版 whisper 原生库不再随包分发（体积考虑）：第一次勾选「GPU 加速」时由应用按需下载，
-# 多个镜像自动降级。想离线预置的话，把原生库放进用户目录 %LOCALAPPDATA%\SubtitleStudio\whisper\vulkan。
+# 多个镜像自动降级。想离线预置的话，把原生库放进用户目录 %LOCALAPPDATA%\SubtitleStudio\whisper\vulkan\runtimes\vulkan\win-x64。
 
 $modelsSrc = Join-Path $root 'models'
 if (-not $NoModel -and (Test-Path $modelsSrc)) {

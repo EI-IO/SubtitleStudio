@@ -1,4 +1,4 @@
-﻿# 下载 Vulkan 版 whisper 原生库到 tools\whisper\vulkan
+# 下载 Vulkan 版 whisper 原生库到 tools\whisper\vulkan\runtimes\vulkan\win-x64
 #
 # Whisper.net 把各后端的原生库分别打在独立的 NuGet 包里，这里只取 Vulkan：
 #   Whisper.net.Runtime.Vulkan
@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$target = Join-Path $root 'whisper\vulkan'
+$target = Join-Path $root 'whisper\vulkan\runtimes\vulkan\win-x64'
 
 $id = 'Whisper.net.Runtime.Vulkan'
 $url = "https://api.nuget.org/v3-flatcontainer/$($id.ToLower())/$Version/$($id.ToLower()).$Version.nupkg"
@@ -49,4 +49,4 @@ $count = @(Get-ChildItem $target -File).Count
 Write-Host ("  -> {0}（{1} 个 dll）" -f $target, $count)
 Write-Host ''
 Write-Host '完成。重新运行 publish.ps1 就会把 Vulkan 原生库打进发布包；'
-Write-Host '直接运行源码版的话，复制到 bin\...\whisper\vulkan 也一样生效。'
+Write-Host '直接运行源码版的话，把 tools\whisper\vulkan 整个复制到 bin\...\whisper\vulkan 也一样生效。'

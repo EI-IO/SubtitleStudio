@@ -102,7 +102,7 @@ You can also add your own OpenAI-compatible speech recognition service: give it 
 
 - Importing a file immediately extracts every audio track to 16 kHz mono wav, and recognition reuses it instead of decoding the media again. Those temp files are removed when you load another file or quit.
 - whisper always runs on half of the CPU cores (override with `--threads` on the command line), leaving headroom for the UI and ffmpeg.
-- **GPU acceleration** uses Vulkan, so it works on NVIDIA, AMD and Intel alike. The native libraries are not shipped in the installer (that keeps it tens of MB smaller): open **Settings → GPU acceleration** and click **Download Vulkan components**. About 35 MB is fetched from a NuGet mirror and installed into `%LOCALAPPDATA%\SubtitleStudio\whisper\vulkan`, after which the option can be enabled.
+- **GPU acceleration** uses Vulkan, so it works on NVIDIA, AMD and Intel alike. The native libraries are not shipped in the installer (that keeps it tens of MB smaller): open **Settings → GPU acceleration** and click **Download Vulkan components**. About 35 MB is fetched from a NuGet mirror and installed into `%LOCALAPPDATA%\SubtitleStudio\whisper\vulkan\runtimes\vulkan\win-x64`, after which the option can be enabled.
 - To prepare it offline, drop `whisper.dll` and `ggml-vulkan-whisper.dll` into that folder, or point `SUBTITLESTUDIO_WHISPER_LIB` at a folder of your own.
 - GPU drivers normally ship the Vulkan runtime (`vulkan-1.dll`). When it is missing, the app says what is missing and links to the official download page; restart the app afterwards.
 - Once enabled, recognition prefers the GPU and silently falls back to CPU if the libraries cannot be loaded (old driver, missing Vulkan runtime), so recognition never fails because of it.
@@ -215,7 +215,7 @@ On first launch the app asks you to choose a language; after that it remembers y
 
 The source package contains the complete source code, build scripts, the MIT license and both README files. Developers can build and package the app with the included PowerShell scripts.
 
-`tools\fetch-whisper-gpu.ps1` downloads the Vulkan whisper native libraries into `tools\whisper\vulkan`, which is handy when debugging the GPU path from source (copy them into `bin\...\whisper\vulkan`). Published builds and installers do not include them; end users fetch the libraries from within the app.
+`tools\fetch-whisper-gpu.ps1` downloads the Vulkan whisper native libraries into `tools\whisper\vulkan\runtimes\vulkan\win-x64`, which is handy when debugging the GPU path from source (copy `tools\whisper\vulkan` into `bin\...\whisper\vulkan`). Published builds and installers do not include them; end users fetch the libraries from within the app.
 
 ---
 

@@ -14,7 +14,7 @@ public static class GpuHint
     public const string VulkanUrl = "https://vulkan.lunarg.com/";
 
     /// <summary>原生库实际安装的目录：和下载器用的是同一个（用户数据目录，安装目录只读）。</summary>
-    public static string WhisperLibFolder => WhisperRuntimeInfo.InstallDirectory;
+    public static string WhisperLibFolder => WhisperRuntimeInfo.VulkanRuntimeDirectory;
 
     public static async Task ShowAsync(Window owner)
     {

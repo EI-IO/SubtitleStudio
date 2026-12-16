@@ -27,7 +27,7 @@
       <!-- 识别结果 / 语言提示 -->
       <TextBlock Grid.Column="4" Margin="12,0,10,0" VerticalAlignment="Center" FontSize="11.5"
                  Foreground="#9FB4CD" TextTrimming="CharacterEllipsis"
-                 Text="{Binding State.Status}" />
+                 Text="{Binding State.Status}" ToolTip.Tip="{Binding State.Status}" />
 
       <!-- 识别进度：圆环 + 百分比 + 停止 -->
       <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="7" Margin="0,0,10,0"

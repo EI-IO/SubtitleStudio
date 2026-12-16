@@ -32,7 +32,7 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 
     /// <summary>
     /// 选原生库：有 Vulkan 版 whisper 就把 Vulkan 排在 CPU 前面（NVIDIA / AMD / Intel 共用这一套），
-    /// 没有就是纯 CPU。原生库放在 whisper\vulkan，WhisperRuntimeInfo 负责找到它。
+    /// 没有就是纯 CPU。原生库放在 &lt;root&gt;\runtimes\vulkan\win-x64，WhisperRuntimeInfo 负责找到根目录。
     /// </summary>
     private static void ConfigureRuntime(bool useGpu)
     {
@@ -41,7 +41,9 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
         if (useGpu && WhisperRuntimeInfo.VulkanAvailable)
         {
             order.Add(RuntimeLibrary.Vulkan);
-            RuntimeOptions.LibraryPath = WhisperRuntimeInfo.VulkanLibraryFolder;
+            // Whisper.net 1.9.1 只取 LibraryPath 的目录部分，再去拼 runtimes\vulkan\win-x64，
+            // 所以这里给根目录下的一个文件名，让它算出根目录（不要求这个文件真的存在）。
+            RuntimeOptions.LibraryPath = Path.Combine(WhisperRuntimeInfo.VulkanLibraryFolder, "whisper.dll");
         }
 
         order.Add(RuntimeLibrary.Cpu);

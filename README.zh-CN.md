@@ -102,7 +102,7 @@
 
 - 导入素材时会立刻把每条音轨抽成 16 kHz 单声道 wav，识别直接复用，省掉一次整片解码；换素材或退出时会删掉这些临时文件。
 - whisper 固定用一半 CPU 核心跑识别（命令行 `--threads` 可以覆盖），剩下的余量留给界面和 ffmpeg。
-- 「GPU 加速」走 Vulkan，NVIDIA / AMD / Intel 通用。需要的原生库不随安装包分发（省几十 MB），最省事的用法是到「设置 → GPU 加速」点「下载 Vulkan 组件」：程序会从 NuGet 镜像自动下载约 35 MB，装到 `%LOCALAPPDATA%\SubtitleStudio\whisper\vulkan`，下完就能勾选。
+- 「GPU 加速」走 Vulkan，NVIDIA / AMD / Intel 通用。需要的原生库不随安装包分发（省几十 MB），最省事的用法是到「设置 → GPU 加速」点「下载 Vulkan 组件」：程序会从 NuGet 镜像自动下载约 35 MB，装到 `%LOCALAPPDATA%\SubtitleStudio\whisper\vulkan\runtimes\vulkan\win-x64`，下完就能勾选。
 - 想离线准备的话，把 `whisper.dll` 和 `ggml-vulkan-whisper.dll` 放进上面那个目录即可，也可以用 `SUBTITLESTUDIO_WHISPER_LIB` 指定别的目录。
 - 显卡驱动一般自带 Vulkan 运行时（`vulkan-1.dll`）。缺运行时时程序会说明缺什么并给出官方下载页，装好后重启程序生效。
 - 勾上之后识别优先走显卡；原生库加载不起来（驱动太旧、缺 Vulkan 运行时）会自动退回 CPU，不会让识别中断。
@@ -215,7 +215,7 @@
 
 源码包里包含完整源代码、构建脚本、MIT 许可证和两版 README。开发者可以用附带的 PowerShell 脚本构建和打包。
 
-`tools\fetch-whisper-gpu.ps1` 会把 Vulkan 版 whisper 原生库下载到 `tools\whisper\vulkan`，方便本地调试 GPU 路径（复制到 `bin\...\whisper\vulkan` 即可生效）。发布包和安装包都不带这些库，终端用户在设置里点一下下载就行。
+`tools\fetch-whisper-gpu.ps1` 会把 Vulkan 版 whisper 原生库下载到 `tools\whisper\vulkan\runtimes\vulkan\win-x64`，方便本地调试 GPU 路径（把 `tools\whisper\vulkan` 整个复制到 `bin\...\whisper\vulkan` 即可生效）。发布包和安装包都不带这些库，终端用户在设置里点一下下载就行。
 
 ---
 

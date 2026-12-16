@@ -63,7 +63,7 @@ public static class WhisperRuntimeDownloader
     /// <summary>同时只允许一个下载任务。</summary>
     public static bool IsRunning => Volatile.Read(ref _running) == 1;
 
-    /// <summary>下载并解包到 <see cref="WhisperRuntimeInfo.InstallDirectory"/>；成功返回 true。</summary>
+    /// <summary>下载并解包到 <see cref="WhisperRuntimeInfo.VulkanRuntimeDirectory"/>；成功返回 true。</summary>
     public static async Task<bool> DownloadAsync(
         IProgress<RuntimeDownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -85,7 +85,7 @@ public static class WhisperRuntimeDownloader
                     // 与内置哈希逐字节比对，对不上直接换源
                     await VerifyAsync(temp, cancellationToken).ConfigureAwait(false);
 
-                    Extract(temp, WhisperRuntimeInfo.InstallDirectory);
+                    Extract(temp, WhisperRuntimeInfo.VulkanRuntimeDirectory);
                     WhisperRuntimeInfo.Refresh();
 
                     if (!WhisperRuntimeInfo.VulkanAvailable)
