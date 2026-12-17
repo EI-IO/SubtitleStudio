@@ -314,6 +314,132 @@ public sealed partial class AppState
         string? slicePath = null;
         var liveOpen = true;
 
+        var liveGate = new object();
+        var pendingLive = new List<AsrSegment>();
+        var liveRaw = new List<AsrSegment>(priorSegments);
+        var liveSignal = new SemaphoreSlim(0);
+        var liveStopping = 0;
+        var liveStopped = false;
+        var liveLanguage = cp.Language ?? track.Language;
+        Task? liveWorker = null;
+
+        async Task StopLiveAsync()
+        {
+            if (liveStopped)
+                return;
+            liveStopped = true;
+            liveOpen = false;
+            lock (liveGate)
+                Volatile.Write(ref liveStopping, 1);
+            try
+            {
+                liveSignal.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            if (liveWorker is not null)
+            {
+                try
+                {
+                    await liveWorker;
+                }
+                catch
+                {
+                }
+            }
+
+            liveSignal.Dispose();
+        }
+
+        // 在后台线程收段落：不在 UI 线程写断点或重算整份字幕
+        void OnLiveSegment(AsrSegment segment)
+        {
+            lock (liveGate)
+            {
+                if (Volatile.Read(ref liveStopping) != 0)
+                    return;
+                pendingLive.Add(segment);
+            }
+
+            try
+            {
+                liveSignal.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        void ApplyLive(List<SubtitleCue> liveCues, double segmentEnd)
+        {
+            if (!liveOpen || token.IsCancellationRequested)
+                return;
+
+            ApplyLiveTrackCues(track, liveCues);
+            if (duration > 0)
+            {
+                var fraction = Math.Clamp(segmentEnd / duration, 0, 1);
+                track.Progress = Math.Max(track.Progress, 0.25 + fraction * 0.75);
+                Progress = baseProgress + track.Progress * slice;
+            }
+        }
+
+        async Task LiveLoopAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    List<AsrSegment>? batch = null;
+                    lock (liveGate)
+                    {
+                        if (pendingLive.Count > 0)
+                        {
+                            batch = new List<AsrSegment>(pendingLive);
+                            pendingLive.Clear();
+                        }
+                        else if (Volatile.Read(ref liveStopping) != 0)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (batch is null)
+                    {
+                        await liveSignal.WaitAsync().ConfigureAwait(false);
+                        continue;
+                    }
+
+                    liveRaw.AddRange(batch);
+                    var batchEnd = 0.0;
+                    foreach (var segment in batch)
+                    {
+                        cp.Segments.Add(new RecognitionCheckpointSegment
+                        {
+                            Text = segment.Text,
+                            Start = segment.Start,
+                            End = segment.End
+                        });
+                        cp.ResumeSeconds = Math.Max(cp.ResumeSeconds, segment.End);
+                        batchEnd = Math.Max(batchEnd, segment.End);
+                    }
+
+                    cp.Language ??= liveLanguage;
+                    checkpointMap[track.Number] = cp;
+                    SaveCheckpointMap(checkpointKey, checkpointMap);
+
+                    var (liveCues, _) = BuildCuesFromRaw(liveRaw);
+                    Dispatcher.UIThread.Post(() => ApplyLive(liveCues, batchEnd));
+                }
+            }
+            catch
+            {
+                // 流式刷新失败不能影响识别主流程；最终结果还会完整写一次
+            }
+        }
+
         try
         {
             track.Status = Loc.T("Track.Extracting");
@@ -395,51 +521,22 @@ public sealed partial class AppState
                     BusyText = $"{track.LabelShort}: {p.Message}";
             });
 
-            // 每出一段就更新断点和字幕：边识别边看
-            void OnLiveSegment(AsrSegment segment)
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (!liveOpen || token.IsCancellationRequested)
-                        return;
-
-                    cp.Segments.Add(new RecognitionCheckpointSegment
-                    {
-                        Text = segment.Text,
-                        Start = segment.Start,
-                        End = segment.End
-                    });
-                    cp.ResumeSeconds = Math.Max(cp.ResumeSeconds, segment.End);
-                    cp.Language ??= track.Language;
-                    checkpointMap[track.Number] = cp;
-                    SaveCheckpointMap(checkpointKey, checkpointMap);
-
-                    var raw = RawSegments(cp);
-                    var (liveCues, _) = BuildCuesFromRaw(raw);
-                    ReplaceTrackCues(track, liveCues, selectFirst: false);
-
-                    if (duration > 0)
-                    {
-                        var fraction = Math.Clamp(segment.End / duration, 0, 1);
-                        track.Progress = Math.Max(track.Progress, 0.25 + fraction * 0.75);
-                        Progress = baseProgress + track.Progress * slice;
-                    }
-                });
-            }
-
             // 本地识别在 CLI 子进程里跑，取消令牌能直接杀掉进程（真停止）；
             // 云端识别本来就是 HTTP 请求，也能被令牌打断。
+            liveWorker = Task.Run(LiveLoopAsync);
             var result = await TranscribeAsync(workWav, isLocal, modelPath, asrProgress, token,
                 OnLiveSegment, resumeAt);
 
             // 最终以结果文件为准：把之前断点的段和这次新识别的段拼起来
             liveOpen = false;
+            await StopLiveAsync();
             var allSegments = priorSegments.Concat(result.Segments).ToList();
             FinishCheckpoint(track, cp, allSegments, result.Language, checkpointKey, checkpointMap);
         }
         catch (OperationCanceledException)
         {
             liveOpen = false;
+            await StopLiveAsync();
             track.Status = Loc.T("Track.Stopped");
             track.Progress = 0;
             throw;
@@ -447,6 +544,7 @@ public sealed partial class AppState
         catch (Exception ex)
         {
             liveOpen = false;
+            await StopLiveAsync();
             // 取消时原生库收尾可能抛别的异常，不算失败
             if (token.IsCancellationRequested)
             {
@@ -461,6 +559,7 @@ public sealed partial class AppState
         finally
         {
             liveOpen = false;
+            await StopLiveAsync();
             if (slicePath is not null)
                 TempWorkspace.TryDelete(slicePath);
             // 复用导入时抽好的音轨时不能删：后面别的音轨识别还要用
@@ -747,6 +846,51 @@ public sealed partial class AppState
     {
         PushUndo(Loc.T("Action.Recognition"), 0.5);
         ReplaceTrackCues(track, cues, selectFirst: true);
+    }
+
+    /// <summary>
+    /// 流式识别时把新算出的字幕合到已有列表：只替换尾部变化的部分，
+    /// 避免每收到一段就把整张字幕列表清空重加（长音频段数多时会让 UI 线程越来越卡）。
+    /// </summary>
+    private void ApplyLiveTrackCues(TrackItem track, IReadOnlyList<SubtitleCue> cues)
+    {
+        var existing = track.Cues;
+        var common = 0;
+        while (common < existing.Count && common < cues.Count &&
+               existing[common].Start == cues[common].Start &&
+               existing[common].End == cues[common].End &&
+               existing[common].Text == cues[common].Text)
+        {
+            common++;
+        }
+
+        if (common == existing.Count && common == cues.Count)
+            return;
+
+        var selectedIndex = ReferenceEquals(track, SelectedTrack) && SelectedCue is not null
+            ? existing.IndexOf(SelectedCue)
+            : -1;
+
+        for (var i = existing.Count - 1; i >= common; i--)
+            existing.RemoveAt(i);
+        for (var i = common; i < cues.Count; i++)
+            existing.Add(NewCue(cues[i]));
+
+        if (ReferenceEquals(track, SelectedTrack))
+        {
+            if (SelectedCue is null || !existing.Contains(SelectedCue))
+            {
+                SelectedCue = selectedIndex >= 0 && selectedIndex < existing.Count
+                    ? existing[selectedIndex]
+                    : existing.FirstOrDefault();
+            }
+
+            NotifyCuesChanged();
+            SchedulePreview();
+        }
+
+        // 非选中轨道的字幕也要让时间轴重画
+        OnPropertyChanged(nameof(Tracks));
     }
 
     /// <summary>替换一条轨道的字幕项，并通知时间轴/字幕列表刷新（不碰撤销和脏标记）。</summary>

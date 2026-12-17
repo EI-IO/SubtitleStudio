@@ -81,9 +81,9 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 ### 流式识别与断点
 
 - App 本地识别经 `CliBridge.TranscribeAsync` 启动 `SubtitleStudio.Cli.exe`，参数为 `--input`、`--model`、`--asr-json`、`--lang`、`--threads`、`--gpu`。CLI 的 stdout 行协议：`PROGRESS {fraction:0.000}`、`SEG {start:0.000} {end:0.000} {base64(UTF8 text)}`、`DONE {count}`，最终结果另写 `--asr-json` 文件。修改协议时两侧（`CliRunner` 与 `CliBridge.TryParseSegment`）必须同步。
-- `WhisperLocalProvider` 的 5 参重载（带 `Action<AsrSegment>? onSegment`）在 `onSegment != null` 时走 `TranscribeChunkedAsync`：以约 15 秒为目标切片，在目标前后 1.5 秒内找最安静的 20ms 窗口切（`PlanChunks`/`FindQuietCut`，最小片长 5 秒），复用同一个 `WhisperFactory`/processor，逐片识别并给时间戳加片偏移。4 参整段接口保持原有行为。
+- `WhisperLocalProvider` 的 5 参重载（带 `Action<AsrSegment>? onSegment`）在 `onSegment != null` 时走 `TranscribeChunkedAsync`：以约 15 秒为目标切片，在目标前后 1.5 秒内找最安静的 20ms 窗口切（`PlanChunks`/`FindQuietCut`，最小片长 5 秒），复用同一个 `WhisperFactory`，每片按上下文提示重建 processor，逐片识别并给时间戳加片偏移。上下文提示取上一片末尾最多 24 个字（`BuildChunkPrompt`）；片结果先缓冲，若时间戳超出本片范围 0.5 秒以上（模型在片尾循环的迹象）就去掉上下文重试一次，仍越界则夹回本片范围。4 参整段接口保持原有行为。
 - VAD 分片时每片的时间偏移为 `timeOffset + region.StartSeconds`；远程 TeleAi / SiliconFlow / Custom 在拿到结果后用 `EmitSegments` 逐段推送。
-- 字幕后处理固定为 `HallucinationFilter.Apply` → `PunctuationRestorer.Restore` → `CueSegmenter.Segment(..., Style.MaxCharsPerLine)`（`AppState.Recognition.cs` 的 `BuildCuesFromRaw`）。实时段通过 `Dispatcher.UIThread.Post` 回到 UI 线程追加、保存断点并 `ReplaceTrackCues(selectFirst: false)` 刷新字幕列表。
+- 字幕后处理固定为 `HallucinationFilter.Apply` → `PunctuationRestorer.Restore` → `CueSegmenter.Segment(..., Style.MaxCharsPerLine)`（`AppState.Recognition.cs` 的 `BuildCuesFromRaw`）。实时段由识别回调放进待处理队列，后台 worker 批量追加、写断点并重建字幕，再通过 `Dispatcher.UIThread.Post` 把结果交给 UI 线程；UI 线程只做尾部 diff（`ApplyLiveTrackCues`），不逐段重写断点或全量重建字幕，最终结果仍由 `FinishCheckpoint` 完整写一次。
 - 断点 key：`ModelKeyFor` 对本地模型是 `local:<文件名>:<字节数>`；自定义 provider 是 `custom:<Id>:<BaseUrl>:<Model>`（无则 `custom:none`）；SiliconFlow 是 `siliconflow:<BaseUrl>:<Model>`；TeleAi 是 `teleai:<BaseUrl>`；其他后端用后端名。`MediaKeyFor` 是路径 + 长度 + 修改时间。`CheckpointKey` 有工程时是 `project-<过滤后的 id>`，否则 `media-<小写路径 SHA256 前 24 位 hex>`，再否则 `unknown`。
 - 恢复条件：`Complete == false && ModelKey == modelKey && MediaKey == mediaKey && Segments.Count > 0`；`resumeAt = ResumeSeconds` 并夹到 `duration - 0.05`（小于 0.05 按 0）；`CreateRemainderWav` 切掉之前音频后继续，并给新区段加 `timeOffset = resumeAt`。模型/素材不同或上次已完成时新建断点并用 `BeginTrackCues` 清空该轨字幕从头开始。取消或失败保留未完成断点；抽音轨成功之后才重置断点/字幕，以免抽音轨失败毁掉上一次结果。多轨续跑时，`resumingRun` 中已完成的轨用 `RestoreCompletedTrack` 跳过；全部完成后再点“重新识别”会全部从头。
 
@@ -99,5 +99,6 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 
 - 保持改动聚焦，不要顺手重构无关文件；不要把 `bin/`、`obj/`、`dist/`、`.tmp/`、`models/*.bin`、`tools/ffmpeg/`、`tools/sdkbt/`、`config/`、`*.log` 提交进去（见 `.gitignore`）。
 - 仓库同时存在 LF 与 CRLF 文件，编辑时保留原文件的行尾；用会重写文件内容的工具后检查 diff，必要时修正行尾。
+- PowerShell 脚本（`*.ps1`）必须保留 UTF-8 BOM（文件开头 EF BB BF）：Windows PowerShell 5.1 在没有 BOM 时会按系统 ANSI 代码页（GBK）解码，UTF-8 中文注释会变成乱码并导致语法错误。修改或新增 `.ps1` 时保持/补上 BOM，不要用会去掉 BOM 的方式重写。
 - 改界面前先查语言包键，zh/en 两份同步增删；不硬编码文案。
 - 提交前至少做到：`dotnet build` App 与 CLI 均 0 警告 0 错误；如涉及启动/界面，实际启动核对无崩溃且没有多余的启动闪窗；检查 `git status --short` 只包含预期文件；`git diff --check` 不报新增的空白错误（仅行尾差异除外）。

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using SubtitleStudio.Core.Media;
 using Whisper.net;
 using Whisper.net.LibraryLoader;
@@ -163,7 +164,8 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
     /// <summary>
     /// 流式模式：把音频按十秒级切成小片，同一套已加载的模型逐片识别，
     /// 每片识别完立刻把段落交给回调（Whisper.net 对整段音频只在全部算完后才吐段，达不到边识别边出字幕）。
-    /// 切片点选在附近最安静的一小段，尽量避免把词切开。
+    /// 切片点选在附近最安静的一小段，尽量避免把词切开；每片把上一片末尾文本作为上下文提示，
+    /// 让跨片断句更连贯（按片重建 processor，模型本身仍只加载一次）。
     /// </summary>
     private async Task<AsrResult> TranscribeChunkedAsync(
         string wavPath,
@@ -179,7 +181,11 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 
         var rate = AudioExtractor.SampleRate;
         var chunks = PlanChunks(pcm, rate, 15.0);
-        using var processor = CreateProcessor(options);
+        var basePrompt = string.IsNullOrWhiteSpace(options.InitialPrompt)
+            ? null
+            : options.InitialPrompt!.Trim();
+        var history = new StringBuilder();
+        const int MaxContextChars = 24;
 
         var segments = new List<AsrSegment>();
         var language = options.Language ?? "auto";
@@ -193,23 +199,36 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
             if (count <= 0)
                 continue;
 
-            var buffer = ToFloatSamples(pcm, from, count);
             var offset = from / (double)rate;
-            await foreach (var result in processor.ProcessAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false))
+            var chunkSeconds = count / (double)rate;
+            var buffer = ToFloatSamples(pcm, from, count);
+            var prompt = BuildChunkPrompt(basePrompt, history.ToString());
+            var chunkOptions = prompt is null ? options : options with { InitialPrompt = prompt };
+            var chunk = await RecognizeChunkAsync(chunkOptions, buffer, offset, cancellationToken).ConfigureAwait(false);
+            if (prompt is not null && !ChunkFits(chunk.Segments, offset, chunkSeconds))
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                // 上下文提示偶尔会让模型在片尾循环并给出越界时间戳：去掉上下文再识别一次，
+                // 仍越界则把时间戳夹回本片范围，保证后续片段的时间轴不被挤乱。
+                chunk = await RecognizeChunkAsync(options, buffer, offset, cancellationToken).ConfigureAwait(false);
+            }
 
-                var text = (result.Text ?? string.Empty).Trim();
-                if (text.Length > 0)
-                {
-                    language = string.IsNullOrEmpty(result.Language) ? language : result.Language;
-                    var segment = new AsrSegment(
-                        text,
-                        offset + result.Start.TotalSeconds,
-                        offset + result.End.TotalSeconds);
-                    segments.Add(segment);
-                    onSegment(segment);
-                }
+            if (!string.IsNullOrEmpty(chunk.Language))
+                language = chunk.Language;
+
+            foreach (var segment in chunk.Segments)
+            {
+                var start = Math.Clamp(segment.Start, offset, offset + chunkSeconds);
+                var end = Math.Clamp(segment.End, start, offset + chunkSeconds);
+                var fixedSegment = new AsrSegment(segment.Text, start, end);
+                segments.Add(fixedSegment);
+                onSegment(fixedSegment);
+            }
+
+            if (chunk.Text.Length > 0)
+            {
+                history.Append(chunk.Text);
+                if (history.Length > MaxContextChars)
+                    history.Remove(0, history.Length - MaxContextChars);
             }
 
             var fraction = Math.Clamp(to / (double)totalSamples, 0, 1);
@@ -219,6 +238,58 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
         sw.Stop();
         progress?.Report(new AsrProgress(1, $"识别完成，用时 {sw.Elapsed.TotalSeconds:0.0}s"));
         return new AsrResult(language, segments);
+    }
+
+    /// <summary>识别一个音频片段并收集结果；不直接回调，交给调用方校验后再发出。</summary>
+    private async Task<(List<AsrSegment> Segments, string Text, string? Language)> RecognizeChunkAsync(
+        AsrOptions options,
+        float[] buffer,
+        double offset,
+        CancellationToken cancellationToken)
+    {
+        using var processor = CreateProcessor(options);
+        var segments = new List<AsrSegment>();
+        var text = new StringBuilder();
+        string? language = null;
+        await foreach (var result in processor.ProcessAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var raw = result.Text ?? string.Empty;
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+                continue;
+            if (!string.IsNullOrEmpty(result.Language))
+                language = result.Language;
+            segments.Add(new AsrSegment(trimmed, offset + result.Start.TotalSeconds, offset + result.End.TotalSeconds));
+            text.Append(raw);
+        }
+
+        return (segments, text.ToString(), language);
+    }
+
+    /// <summary>片段时间戳是否落在本片范围内（留 0.5 秒余量）；越界通常说明模型陷入了循环。</summary>
+    private static bool ChunkFits(IReadOnlyList<AsrSegment> segments, double offset, double chunkSeconds)
+    {
+        var limit = offset + chunkSeconds + 0.5;
+        foreach (var segment in segments)
+        {
+            if (segment.End > limit || segment.Start > limit || segment.End < segment.Start)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>把用户给的初始提示和上一片末尾文本拼成这一片的上下文提示。</summary>
+    private static string? BuildChunkPrompt(string? basePrompt, string history)
+    {
+        var tail = history.Trim();
+        if (tail.Length == 0)
+            return basePrompt;
+        if (string.IsNullOrWhiteSpace(basePrompt))
+            return tail;
+        return $"{basePrompt} {tail}";
     }
 
     private static float[] ToFloatSamples(byte[] pcm, int fromSample, int count)
