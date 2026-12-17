@@ -94,8 +94,10 @@ You can also add your own OpenAI-compatible speech recognition service: give it 
 ### Starting and stopping
 
 - Recognition never starts by itself. Choose the tracks and click **Start recognition**.
+- Subtitles appear while recognition is still running: each finished chunk is filled into the list immediately instead of waiting for the whole track.
 - During a run, the title bar shows a ring-shaped progress indicator and a percentage. Click the **✕** next to it to stop.
 - Recognized tracks keep their subtitles; stopping only ends the current track.
+- If a run is stopped or interrupted, starting the same track again with the same model resumes from the checkpoint and keeps the subtitles and progress produced so far. A different model (or a track that already finished) starts over from the beginning.
 - When a full run finishes, the button becomes **Re-recognize**.
 
 ### Speed
@@ -207,7 +209,7 @@ On first launch the app asks you to choose a language; after that it remembers y
 
 - MP4 exports cannot contain transparency; use MKV or MOV for overlays.
 - Cloud recognition needs an API key; offline recognition needs a downloaded local model.
-- Long recordings are processed one track after another. You can stop at any time, but a stopped track starts again from the beginning.
+- Long recordings are processed one track after another. You can stop at any time; a stopped or interrupted track resumes from its checkpoint when run again with the same model, while a different model or an already finished track starts over from the beginning.
 - Preview playback covers only the first 30 minutes of very long media.
 - API keys are saved in plain text, as noted in Settings.
 

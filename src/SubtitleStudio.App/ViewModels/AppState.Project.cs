@@ -214,6 +214,7 @@ public sealed partial class AppState
 
         EnsureProjectTracks(document);
         ApplyProjectTracks(document);
+        LoadTrackCheckpoints();
         ClearUndo();
         IsProjectDirty = false;
         Status = mediaMissing

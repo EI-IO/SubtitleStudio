@@ -61,6 +61,7 @@ public sealed partial class AppState
 
             BuildTracks(info);
             SelectedTrack = Tracks[0];
+            LoadTrackCheckpoints();
             // 新文件不自动识别：由用户点「开始识别」来启动（只跑勾选的音轨）
             Status = Loc.T("Status.MediaLoaded", DescribeMedia(info), Tracks.Count);
 

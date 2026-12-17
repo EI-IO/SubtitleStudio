@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using SubtitleStudio.Core.Media;
 using Whisper.net;
 using Whisper.net.LibraryLoader;
 
@@ -38,12 +40,12 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
     {
         var order = new List<RuntimeLibrary>();
 
-        if (useGpu && WhisperRuntimeInfo.VulkanAvailable)
+        if (useGpu && WhisperRuntimeInfo.VulkanAvailable && WhisperRuntimeInfo.VulkanLibraryFolder is { } folder)
         {
             order.Add(RuntimeLibrary.Vulkan);
             // Whisper.net 1.9.1 只取 LibraryPath 的目录部分，再去拼 runtimes\vulkan\win-x64，
             // 所以这里给根目录下的一个文件名，让它算出根目录（不要求这个文件真的存在）。
-            RuntimeOptions.LibraryPath = Path.Combine(WhisperRuntimeInfo.VulkanLibraryFolder, "whisper.dll");
+            RuntimeOptions.LibraryPath = Path.Combine(folder, "whisper.dll");
         }
 
         order.Add(RuntimeLibrary.Cpu);
@@ -84,28 +86,27 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
 
     private string ModelName => Path.GetFileNameWithoutExtension(_modelPath).Replace("ggml-", string.Empty);
 
-    public async Task<AsrResult> TranscribeAsync(
+    public Task<AsrResult> TranscribeAsync(
         string wavPath,
         AsrOptions options,
         IProgress<AsrProgress>? progress = null,
         CancellationToken cancellationToken = default)
+        => TranscribeAsync(wavPath, options, progress, cancellationToken, null);
+
+    /// <summary>带逐段回调的版本：每识别出一段就立刻交给调用方（流式字幕用）。</summary>
+    public async Task<AsrResult> TranscribeAsync(
+        string wavPath,
+        AsrOptions options,
+        IProgress<AsrProgress>? progress,
+        CancellationToken cancellationToken,
+        Action<AsrSegment>? onSegment)
     {
         _factory ??= CreateFactory();
 
-        var builder = _factory.CreateBuilder()
-            .WithThreads(_threads)
-            .WithSegmentEventHandler(segment => { });
+        if (onSegment is not null)
+            return await TranscribeChunkedAsync(wavPath, options, progress, cancellationToken, onSegment);
 
-        if (!string.IsNullOrWhiteSpace(options.Language) &&
-            !string.Equals(options.Language, "auto", StringComparison.OrdinalIgnoreCase))
-        {
-            builder = builder.WithLanguage(options.Language);
-        }
-
-        if (!string.IsNullOrWhiteSpace(options.InitialPrompt))
-            builder = builder.WithPrompt(options.InitialPrompt);
-
-        using var processor = builder.Build();
+        using var processor = CreateProcessor(options);
 
         var segments = new List<AsrSegment>();
         var language = options.Language ?? "auto";
@@ -121,10 +122,12 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
             if (text.Length > 0)
             {
                 language = string.IsNullOrEmpty(result.Language) ? language : result.Language;
-                segments.Add(new AsrSegment(
+                var segment = new AsrSegment(
                     text,
                     result.Start.TotalSeconds,
-                    result.End.TotalSeconds));
+                    result.End.TotalSeconds);
+                segments.Add(segment);
+                onSegment?.Invoke(segment);
             }
 
             if (stream.Length > 0)
@@ -137,6 +140,161 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
         sw.Stop();
         progress?.Report(new AsrProgress(1, $"识别完成，用时 {sw.Elapsed.TotalSeconds:0.0}s"));
         return new AsrResult(language, segments);
+    }
+
+    private WhisperProcessor CreateProcessor(AsrOptions options)
+    {
+        var builder = _factory!.CreateBuilder()
+            .WithThreads(_threads)
+            .WithSegmentEventHandler(segment => { });
+
+        if (!string.IsNullOrWhiteSpace(options.Language) &&
+            !string.Equals(options.Language, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            builder = builder.WithLanguage(options.Language);
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.InitialPrompt))
+            builder = builder.WithPrompt(options.InitialPrompt);
+
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// 流式模式：把音频按十秒级切成小片，同一套已加载的模型逐片识别，
+    /// 每片识别完立刻把段落交给回调（Whisper.net 对整段音频只在全部算完后才吐段，达不到边识别边出字幕）。
+    /// 切片点选在附近最安静的一小段，尽量避免把词切开。
+    /// </summary>
+    private async Task<AsrResult> TranscribeChunkedAsync(
+        string wavPath,
+        AsrOptions options,
+        IProgress<AsrProgress>? progress,
+        CancellationToken cancellationToken,
+        Action<AsrSegment> onSegment)
+    {
+        var pcm = WavPcm.ReadPcm16(wavPath);
+        var totalSamples = pcm.Length / 2;
+        if (totalSamples == 0)
+            return new AsrResult(options.Language ?? "auto", Array.Empty<AsrSegment>());
+
+        var rate = AudioExtractor.SampleRate;
+        var chunks = PlanChunks(pcm, rate, 15.0);
+        using var processor = CreateProcessor(options);
+
+        var segments = new List<AsrSegment>();
+        var language = options.Language ?? "auto";
+        var sw = Stopwatch.StartNew();
+
+        foreach (var (from, to) in chunks)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var count = to - from;
+            if (count <= 0)
+                continue;
+
+            var buffer = ToFloatSamples(pcm, from, count);
+            var offset = from / (double)rate;
+            await foreach (var result in processor.ProcessAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var text = (result.Text ?? string.Empty).Trim();
+                if (text.Length > 0)
+                {
+                    language = string.IsNullOrEmpty(result.Language) ? language : result.Language;
+                    var segment = new AsrSegment(
+                        text,
+                        offset + result.Start.TotalSeconds,
+                        offset + result.End.TotalSeconds);
+                    segments.Add(segment);
+                    onSegment(segment);
+                }
+            }
+
+            var fraction = Math.Clamp(to / (double)totalSamples, 0, 1);
+            progress?.Report(new AsrProgress(fraction, $"识别中… {fraction * 100:0}%"));
+        }
+
+        sw.Stop();
+        progress?.Report(new AsrProgress(1, $"识别完成，用时 {sw.Elapsed.TotalSeconds:0.0}s"));
+        return new AsrResult(language, segments);
+    }
+
+    private static float[] ToFloatSamples(byte[] pcm, int fromSample, int count)
+    {
+        var buffer = new float[count];
+        for (var i = 0; i < count; i++)
+        {
+            var index = (fromSample + i) * 2;
+            if (index + 1 >= pcm.Length)
+                break;
+            buffer[i] = BitConverter.ToInt16(pcm, index) / 32768f;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>按目标时长切片；边界在目标前后 1.5 秒内找最安静的 20ms 窗口。</summary>
+    private static List<(int From, int To)> PlanChunks(byte[] pcm, int sampleRate, double chunkSeconds)
+    {
+        var samples = MemoryMarshal.Cast<byte, short>(pcm.AsSpan());
+        var total = samples.Length;
+        var result = new List<(int From, int To)>();
+        var targetSamples = Math.Max(sampleRate, (int)(chunkSeconds * sampleRate));
+        var window = Math.Max(1, sampleRate / 50);
+        var margin = (int)(1.5 * sampleRate);
+        var minChunk = sampleRate * 5;
+        var pos = 0;
+
+        while (pos < total)
+        {
+            var target = pos + targetSamples;
+            if (target >= total - window)
+            {
+                result.Add((pos, total));
+                break;
+            }
+
+            var from = Math.Max(pos + minChunk, target - margin);
+            var to = Math.Min(total - window, target + margin);
+            var cut = to > from ? FindQuietCut(samples, from, to, window) : Math.Min(total, target);
+            if (cut <= pos || cut >= total)
+                cut = Math.Min(total, target);
+            if (cut <= pos)
+                break;
+
+            result.Add((pos, cut));
+            pos = cut;
+        }
+
+        return result;
+    }
+
+    private static int FindQuietCut(ReadOnlySpan<short> samples, int from, int to, int window)
+    {
+        var best = from;
+        var bestPeak = int.MaxValue;
+        for (var i = Math.Max(0, from); i <= to && i + window <= samples.Length; i += window)
+        {
+            var peak = 0;
+            for (var j = 0; j < window; j++)
+            {
+                var value = Math.Abs((int)samples[i + j]);
+                if (value > peak)
+                    peak = value;
+            }
+
+            if (peak < bestPeak)
+            {
+                bestPeak = peak;
+                best = i;
+                if (peak == 0)
+                    break;
+            }
+        }
+
+        return best;
     }
 
     public void Dispose()

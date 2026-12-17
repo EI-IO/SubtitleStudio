@@ -353,7 +353,16 @@ internal static class CliRunner
                         Console.Out.WriteLine(string.Create(CultureInfo.InvariantCulture, $"PROGRESS {p.Fraction:0.000}"));
                         Console.Out.Flush();
                     }
-                }));
+                }),
+                CancellationToken.None,
+                segment =>
+                {
+                    // 实时流：每段一行，文本用 base64 免得换行/空格破坏协议
+                    var encoded = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(segment.Text));
+                    Console.Out.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                        $"SEG {segment.Start:0.000} {segment.End:0.000} {encoded}"));
+                    Console.Out.Flush();
+                });
         }
 
         var segments = result.Segments.Select(s => new AsrJsonSegment(s.Text, s.Start, s.End)).ToList();

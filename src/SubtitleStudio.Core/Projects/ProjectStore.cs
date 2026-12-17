@@ -105,6 +105,7 @@ public static class ProjectStore
             var path = PathOf(id);
             if (File.Exists(path))
                 File.Delete(path);
+            RecognitionCheckpointStore.Delete("project-" + id);
         }
         catch (Exception)
         {

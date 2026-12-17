@@ -1,12 +1,14 @@
+using Avalonia.Threading;
 using SubtitleStudio.App.Services;
 using SubtitleStudio.Core.Asr;
 using SubtitleStudio.Core.Media;
 using SubtitleStudio.Core.Models;
+using SubtitleStudio.Core.Projects;
 using SubtitleStudio.Core.Subtitles;
 
 namespace SubtitleStudio.App.ViewModels;
 
-/// <summary>识别流程：逐条音轨抽音轨 → 识别 → 断句 → 填入该轨。</summary>
+/// <summary>识别流程：逐条音轨抽音轨 → 识别 → 断句 → 填入该轨；识别中边出字幕，断点续跑。</summary>
 public sealed partial class AppState
 {
     private CancellationTokenSource? _recognitionCts;
@@ -80,6 +82,24 @@ public sealed partial class AppState
             }
         }
 
+        var modelKey = ModelKeyFor(isLocal, modelPath);
+        var checkpointKey = CheckpointKey();
+        var mediaKey = MediaKeyFor(Media);
+        var savedCheckpoints = RecognitionCheckpointStore.Load(checkpointKey);
+        // 选中的音轨里还有「同模型、同素材、上次没跑完」的断点，才算续跑；
+        // 全都跑完再点「重新识别」则从头开始，不跳过任何轨。
+        var resumingRun = tracks.Any(track =>
+            savedCheckpoints.TryGetValue(track.Number, out var saved) &&
+            saved is { Complete: false } &&
+            saved.ModelKey == modelKey &&
+            saved.MediaKey == mediaKey);
+
+        bool IsCompleted(TrackItem track) =>
+            savedCheckpoints.TryGetValue(track.Number, out var saved) &&
+            saved is { Complete: true } &&
+            saved.ModelKey == modelKey &&
+            saved.MediaKey == mediaKey;
+
         try
         {
             IsBusy = true;
@@ -96,6 +116,9 @@ public sealed partial class AppState
             // 重新识别前清掉上一轮的进度和「完成」：没跑到的轨道不该显示完成
             foreach (var track in tracks)
             {
+                if (resumingRun && IsCompleted(track))
+                    continue;
+
                 track.Progress = 0;
                 track.Status = Loc.T("Track.Waiting");
             }
@@ -105,14 +128,22 @@ public sealed partial class AppState
                 if (_stopRequested)
                     break;
 
-                await RecognizeTrackAsync(tracks[i], i, tracks.Count, isLocal, modelPath, token);
+                var current = tracks[i];
+                if (resumingRun && IsCompleted(current) && savedCheckpoints[current.Number] is { } done)
+                {
+                    // 续跑时上次已经识别完的轨道直接保留，不再重跑
+                    RestoreCompletedTrack(current, done);
+                    continue;
+                }
+
+                await RecognizeTrackAsync(current, i, tracks.Count, isLocal, modelPath, modelKey, token);
             }
 
             if (_stopRequested)
             {
                 Progress = 0;
                 Status = Loc.T("Status.RecognitionStopped");
-                // 中途停下不算「识别过」：按钮回到「开始识别」，下次从勾选的轨重新跑
+                // 中途停下不算「识别过」：按钮回到「开始识别」，下次从勾选的轨继续
                 HasRecognized = false;
                 Summarize(tracks, quiet: true);
                 return;
@@ -140,9 +171,111 @@ public sealed partial class AppState
         }
     }
 
+    /// <summary>当前识别模型的身份串：换了模型（或模型文件变了）断点就作废，得从头来。</summary>
+    private string ModelKeyFor(bool isLocal, string? modelPath)
+    {
+        if (isLocal && modelPath is not null)
+        {
+            var size = File.Exists(modelPath) ? new FileInfo(modelPath).Length : 0;
+            return $"local:{Path.GetFileName(modelPath)}:{size}";
+        }
+
+        if (Backend == AsrBackend.Custom)
+        {
+            var provider = Settings.ActiveCustomProvider();
+            return provider is null
+                ? "custom:none"
+                : $"custom:{provider.Id}:{provider.BaseUrl}:{provider.Model}";
+        }
+
+        return Backend switch
+        {
+            AsrBackend.SiliconFlow => $"siliconflow:{Settings.SiliconFlowBaseUrl}:{Settings.SiliconFlowModel}",
+            AsrBackend.TeleAi => $"teleai:{Settings.TeleAiBaseUrl}",
+            _ => Backend.ToString()
+        };
+    }
+
+    /// <summary>素材指纹：同一个工程里换了素材（或素材被替换）时，旧断点不再作数。</summary>
+    private static string MediaKeyFor(MediaInfo media)
+    {
+        long length = 0;
+        long ticks = 0;
+        try
+        {
+            if (File.Exists(media.Path))
+            {
+                var info = new FileInfo(media.Path);
+                length = info.Length;
+                ticks = info.LastWriteTimeUtc.Ticks;
+            }
+        }
+        catch
+        {
+            // 拿不到指纹就只靠路径
+        }
+
+        return $"{media.Path}|{length}|{ticks}";
+    }
+
+    /// <summary>断点文件标识：有工程用工程 id，命令行直接开文件时用素材路径的哈希。</summary>
+    private string CheckpointKey()
+    {
+        if (!string.IsNullOrWhiteSpace(ProjectId))
+        {
+            var safe = new string(ProjectId.Where(ch => char.IsLetterOrDigit(ch) || ch == '-' || ch == '_').ToArray());
+            if (safe.Length > 0)
+                return "project-" + safe;
+        }
+
+        if (Media is not null)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var hash = Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(Media.Path.ToLowerInvariant())));
+            return "media-" + hash[..24];
+        }
+
+        return "unknown";
+    }
+
+    /// <summary>把当前工程的断点读回来挂到各轨上（不改变字幕）。</summary>
+    private void LoadTrackCheckpoints()
+    {
+        if (Tracks.Count == 0)
+            return;
+
+        var map = RecognitionCheckpointStore.Load(CheckpointKey());
+        foreach (var track in Tracks)
+            track.Checkpoint = map.TryGetValue(track.Number, out var checkpoint) ? checkpoint : null;
+    }
+
+    private static void SaveCheckpointMap(string key, Dictionary<int, RecognitionCheckpoint> map)
+    {
+        try
+        {
+            RecognitionCheckpointStore.Save(key, map);
+        }
+        catch
+        {
+            // 断点写不进去（磁盘/权限）不能把识别带崩；下次最多从头来
+        }
+    }
+
+    private static List<AsrSegment> RawSegments(RecognitionCheckpoint checkpoint)
+        => checkpoint.Segments.Select(s => new AsrSegment(s.Text, s.Start, s.End)).ToList();
+
+    /// <summary>原始识别段 → 字幕：先过滤幻觉，再补标点，最后断句。</summary>
+    private (List<SubtitleCue> Cues, int Dropped) BuildCuesFromRaw(IReadOnlyList<AsrSegment> segments)
+    {
+        var cleaned = HallucinationFilter.Apply(segments);
+        var punctuated = PunctuationRestorer.Restore(cleaned);
+        var cues = CueSegmenter.Segment(punctuated, Style.MaxCharsPerLine).ToList();
+        return (cues, segments.Count - cleaned.Count);
+    }
+
     /// <summary>单条音轨的完整识别流程；失败只影响这一条。</summary>
     private async Task RecognizeTrackAsync(TrackItem track, int index, int total,
-        bool isLocal, string? modelPath, CancellationToken token)
+        bool isLocal, string? modelPath, string modelKey, CancellationToken token)
     {
         var media = Media!;
         var slice = 1.0 / total;
@@ -151,8 +284,35 @@ public sealed partial class AppState
         // 导入时已经预抽过音轨的话，等它收尾后直接拿现成的，省掉一次整片解码
         await WaitAudioPreparationAsync(track);
 
+        var checkpointKey = CheckpointKey();
+        var mediaKey = MediaKeyFor(media);
+        var checkpointMap = RecognitionCheckpointStore.Load(checkpointKey);
+        if (!checkpointMap.TryGetValue(track.Number, out var checkpoint) || checkpoint is null)
+            checkpoint = null;
+
+        // 只有「同模型、同素材、上次没跑完」才从断点续；换模型/已完成都从头来
+        var resumed = checkpoint is { Complete: false }
+                      && checkpoint.ModelKey == modelKey
+                      && checkpoint.MediaKey == mediaKey
+                      && checkpoint.Segments.Count > 0;
+        var cp = resumed
+            ? checkpoint!
+            : new RecognitionCheckpoint { ModelKey = modelKey, MediaKey = mediaKey };
+        var priorSegments = resumed ? RawSegments(cp) : new List<AsrSegment>();
+        var duration = media.DurationSeconds > 0
+            ? media.DurationSeconds
+            : Math.Max(cp.ResumeSeconds, priorSegments.Count > 0 ? priorSegments.Max(s => s.End) : 0);
+        var resumeAt = resumed ? Math.Max(0, cp.ResumeSeconds) : 0;
+        if (duration > 0)
+            resumeAt = Math.Min(resumeAt, Math.Max(0, duration - 0.05));
+        if (resumeAt < 0.05)
+            resumeAt = 0;
+        var prefix = duration > 0 ? Math.Clamp(resumeAt / duration, 0, 1) : 0;
+
         var temp = TempWorkspace.CreateFilePath(media.Path, ".wav");
         var ownsTemp = true;
+        string? slicePath = null;
+        var liveOpen = true;
 
         try
         {
@@ -187,46 +347,106 @@ public sealed partial class AppState
 
             token.ThrowIfCancellationRequested();
 
+            // 音频抽好以后才动字幕和断点：抽音轨失败时不毁掉上一次的进度
+            checkpointMap[track.Number] = cp;
+            track.Checkpoint = cp;
+            SaveCheckpointMap(checkpointKey, checkpointMap);
+            if (resumed)
+            {
+                // 从断点恢复：先把断点里已有的段显示出来，再继续往后识别
+                var (restored, _) = BuildCuesFromRaw(priorSegments);
+                BeginTrackCues(track, restored);
+            }
+            else
+            {
+                // 从头识别：清掉旧字幕，后面边识别边往里填
+                BeginTrackCues(track, Array.Empty<SubtitleCue>());
+            }
+
+            var workWav = temp;
+            if (resumeAt > 0)
+            {
+                slicePath = CreateRemainderWav(temp, resumeAt);
+                if (slicePath is null)
+                {
+                    // 后面没有音频了：用断点已有的段直接收尾
+                    FinishCheckpoint(track, cp, priorSegments, cp.Language, checkpointKey, checkpointMap);
+                    return;
+                }
+
+                workWav = slicePath;
+            }
+
             track.Status = Loc.T("Track.Recognizing");
             Status = $"{track.LabelShort} · {Loc.T("Track.Recognizing")}";
             BusyText = Loc.T("Busy.RecognizingWith", track.LabelShort,
                 isLocal ? Path.GetFileName(modelPath!) : ModelLabel);
 
+            track.Progress = 0.25 + prefix * 0.75;
+            Progress = baseProgress + track.Progress * slice;
+
             var asrProgress = new Progress<AsrProgress>(p =>
             {
-                track.Progress = 0.25 + p.Fraction * 0.75;
-                Progress = baseProgress + (0.25 + p.Fraction * 0.75) * slice;
+                var fraction = prefix + Math.Clamp(p.Fraction, 0, 1) * (1 - prefix);
+                track.Progress = 0.25 + fraction * 0.75;
+                Progress = baseProgress + track.Progress * slice;
                 // 单条轨道报「识别完成」时整个任务可能还没跑完，别把它留在进度条旁边
                 if (!string.IsNullOrEmpty(p.Message) && p.Fraction < 1)
                     BusyText = $"{track.LabelShort}: {p.Message}";
             });
 
+            // 每出一段就更新断点和字幕：边识别边看
+            void OnLiveSegment(AsrSegment segment)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!liveOpen || token.IsCancellationRequested)
+                        return;
+
+                    cp.Segments.Add(new RecognitionCheckpointSegment
+                    {
+                        Text = segment.Text,
+                        Start = segment.Start,
+                        End = segment.End
+                    });
+                    cp.ResumeSeconds = Math.Max(cp.ResumeSeconds, segment.End);
+                    cp.Language ??= track.Language;
+                    checkpointMap[track.Number] = cp;
+                    SaveCheckpointMap(checkpointKey, checkpointMap);
+
+                    var raw = RawSegments(cp);
+                    var (liveCues, _) = BuildCuesFromRaw(raw);
+                    ReplaceTrackCues(track, liveCues, selectFirst: false);
+
+                    if (duration > 0)
+                    {
+                        var fraction = Math.Clamp(segment.End / duration, 0, 1);
+                        track.Progress = Math.Max(track.Progress, 0.25 + fraction * 0.75);
+                        Progress = baseProgress + track.Progress * slice;
+                    }
+                });
+            }
+
             // 本地识别在 CLI 子进程里跑，取消令牌能直接杀掉进程（真停止）；
             // 云端识别本来就是 HTTP 请求，也能被令牌打断。
-            var result = await TranscribeAsync(temp, isLocal, modelPath, asrProgress, token);
+            var result = await TranscribeAsync(workWav, isLocal, modelPath, asrProgress, token,
+                OnLiveSegment, resumeAt);
 
-            // 先过滤幻觉，再补标点，最后断句
-            var cleaned = HallucinationFilter.Apply(result.Segments);
-            var punctuated = PunctuationRestorer.Restore(cleaned);
-            var cues = CueSegmenter.Segment(punctuated, Style.MaxCharsPerLine);
-            FillTrack(track, cues);
-            track.Language = result.Language;
-            var dropped = result.Segments.Count - cleaned.Count;
-            track.Status = cues.Count == 0
-                ? Loc.T("Track.None")
-                : dropped > 0
-                    ? Loc.T("Track.DoneFiltered", cues.Count, result.Language, dropped)
-                    : Loc.T("Track.Done", cues.Count, result.Language);
-            track.Progress = 1;
+            // 最终以结果文件为准：把之前断点的段和这次新识别的段拼起来
+            liveOpen = false;
+            var allSegments = priorSegments.Concat(result.Segments).ToList();
+            FinishCheckpoint(track, cp, allSegments, result.Language, checkpointKey, checkpointMap);
         }
         catch (OperationCanceledException)
         {
+            liveOpen = false;
             track.Status = Loc.T("Track.Stopped");
             track.Progress = 0;
             throw;
         }
         catch (Exception ex)
         {
+            liveOpen = false;
             // 取消时原生库收尾可能抛别的异常，不算失败
             if (token.IsCancellationRequested)
             {
@@ -240,28 +460,108 @@ public sealed partial class AppState
         }
         finally
         {
+            liveOpen = false;
+            if (slicePath is not null)
+                TempWorkspace.TryDelete(slicePath);
             // 复用导入时抽好的音轨时不能删：后面别的音轨识别还要用
             if (ownsTemp)
                 TempWorkspace.TryDelete(temp);
         }
     }
 
+    /// <summary>续跑时跳过上次已经识别完的音轨：保留已有字幕，只恢复完成状态。</summary>
+    private void RestoreCompletedTrack(TrackItem track, RecognitionCheckpoint checkpoint)
+    {
+        track.Checkpoint = checkpoint;
+        track.Language = checkpoint.Language;
+        track.Progress = 1;
+
+        if (track.Cues.Count == 0)
+        {
+            var (restored, _) = BuildCuesFromRaw(RawSegments(checkpoint));
+            if (restored.Count > 0)
+                ReplaceTrackCues(track, restored, selectFirst: false);
+        }
+
+        var count = track.Cues.Count;
+        track.Status = count == 0
+            ? Loc.T("Track.None")
+            : Loc.T("Track.Done", count, checkpoint.Language ?? "?");
+    }
+
+    /// <summary>把一条音轨的断点收尾（完成）：写入完整段并填字幕。</summary>
+    private void FinishCheckpoint(TrackItem track, RecognitionCheckpoint checkpoint,
+        List<AsrSegment> allSegments, string? language, string checkpointKey,
+        Dictionary<int, RecognitionCheckpoint> checkpointMap)
+    {
+        checkpoint.Segments = allSegments.Select(segment => new RecognitionCheckpointSegment
+        {
+            Text = segment.Text,
+            Start = segment.Start,
+            End = segment.End
+        }).ToList();
+        checkpoint.Complete = true;
+        checkpoint.ResumeSeconds = allSegments.Count > 0 ? allSegments.Max(segment => segment.End) : 0;
+        checkpoint.Language = string.IsNullOrWhiteSpace(language) ? checkpoint.Language : language;
+        track.Checkpoint = checkpoint;
+        checkpointMap[track.Number] = checkpoint;
+        SaveCheckpointMap(checkpointKey, checkpointMap);
+
+        var (cues, dropped) = BuildCuesFromRaw(allSegments);
+        ReplaceTrackCues(track, cues, selectFirst: true);
+        track.Language = checkpoint.Language;
+        track.Status = cues.Count == 0
+            ? Loc.T("Track.None")
+            : dropped > 0
+                ? Loc.T("Track.DoneFiltered", cues.Count, checkpoint.Language ?? "?", dropped)
+                : Loc.T("Track.Done", cues.Count, checkpoint.Language ?? "?");
+        track.Progress = 1;
+    }
+
+    /// <summary>切出从 startSeconds 开始到末尾的 16k 单声道 PCM16 wav；不足 0.5 秒返回 null。</summary>
+    private static string? CreateRemainderWav(string wavPath, double startSeconds)
+    {
+        var pcm = WavPcm.ReadPcm16(wavPath);
+        var offset = (int)Math.Min(pcm.Length,
+            Math.Max(0, Math.Round(startSeconds * AudioExtractor.SampleRate)) * 2);
+        var remaining = pcm.Length - offset;
+        if (remaining < AudioExtractor.SampleRate * 2 / 2)
+            return null;
+
+        var buffer = new byte[remaining];
+        Buffer.BlockCopy(pcm, offset, buffer, 0, remaining);
+        var slicePath = TempWorkspace.CreateFilePath(wavPath, ".wav");
+        WavPcm.WritePcm16(slicePath, buffer, AudioExtractor.SampleRate);
+        return slicePath;
+    }
+
     /// <summary>
     /// 识别入口：VAD 开着、而且真能切出多段有声区间时，逐片识别再把时间轴拼回来；
     /// 否则退回整段识别。切不出东西（几乎全静音或纯噪音）就不硬切，交给原流程。
+    /// timeOffset 是断点续识别时切片在原音频里的起点；onSegment 收到的是已加偏移的实时段。
     /// </summary>
     private async Task<AsrResult> TranscribeAsync(string wavPath,
-        bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token)
+        bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token,
+        Action<AsrSegment>? onSegment = null, double timeOffset = 0)
     {
         if (!Settings.Vad)
-            return await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token);
+        {
+            var single = await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token,
+                onSegment is null ? null : segment => onSegment(ShiftSegment(segment, timeOffset)));
+            return ShiftResult(single, timeOffset);
+        }
 
         // 整段 PCM 只读一次：规划有声区间与切片共用，省掉一遍全文件读取
         var sampleRate = AudioExtractor.SampleRate;
         var pcm = ReadPcmOrEmpty(wavPath);
         var regions = pcm.Length < 2 ? Array.Empty<SpeechRegion>() : VadCutter.Plan(pcm, sampleRate);
         if (regions.Count <= 1)
-            return await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token);
+        {
+            var whole = await TranscribeChunkAsync(wavPath, isLocal, modelPath, progress, token,
+                onSegment is null ? null : segment => onSegment(ShiftSegment(segment, timeOffset)));
+            return ShiftResult(whole, timeOffset);
+        }
+
         var segments = new List<AsrSegment>();
         string? language = null;
         var slice = 1.0 / regions.Count;
@@ -286,24 +586,16 @@ public sealed partial class AppState
                 var baseProgress = index * slice;
                 var chunkProgress = new Progress<AsrProgress>(p => progress?.Report(new AsrProgress(
                     baseProgress + Math.Clamp(p.Fraction, 0, 1) * slice, p.Message)));
+                var offset = timeOffset + region.StartSeconds;
 
                 // 始终包一层：把这一片的进度摊到整条进度条上（没有回调就静默丢掉）
-                var part = await TranscribeChunkAsync(chunkPath, isLocal, modelPath, chunkProgress, token);
+                var part = await TranscribeChunkAsync(chunkPath, isLocal, modelPath, chunkProgress, token,
+                    onSegment is null ? null : segment => onSegment(ShiftSegment(segment, offset)));
                 if (string.IsNullOrWhiteSpace(language) && !string.IsNullOrWhiteSpace(part.Language))
                     language = part.Language;
 
                 foreach (var segment in part.Segments)
-                {
-                    var offset = region.StartSeconds;
-                    segments.Add(segment with
-                    {
-                        Start = segment.Start + offset,
-                        End = segment.End + offset,
-                        Words = segment.Words?
-                            .Select(word => word with { Start = word.Start + offset, End = word.End + offset })
-                            .ToList(),
-                    });
-                }
+                    segments.Add(ShiftSegment(segment, offset));
             }
             finally
             {
@@ -313,6 +605,26 @@ public sealed partial class AppState
 
         return new AsrResult(language ?? string.Empty, segments);
     }
+
+    private static AsrSegment ShiftSegment(AsrSegment segment, double offset)
+    {
+        if (offset == 0)
+            return segment;
+
+        return segment with
+        {
+            Start = segment.Start + offset,
+            End = segment.End + offset,
+            Words = segment.Words?
+                .Select(word => word with { Start = word.Start + offset, End = word.End + offset })
+                .ToList()
+        };
+    }
+
+    private static AsrResult ShiftResult(AsrResult result, double offset)
+        => offset == 0
+            ? result
+            : new AsrResult(result.Language, result.Segments.Select(segment => ShiftSegment(segment, offset)).ToList());
 
     /// <summary>读 wav 的 PCM16；读失败就给空数组（调用方会退回整段识别）。</summary>
     private static byte[] ReadPcmOrEmpty(string wavPath)
@@ -327,18 +639,30 @@ public sealed partial class AppState
         }
     }
 
+    private static void EmitSegments(AsrResult result, Action<AsrSegment>? onSegment)
+    {
+        if (onSegment is null)
+            return;
+
+        foreach (var segment in result.Segments)
+            onSegment(segment);
+    }
+
     private async Task<AsrResult> TranscribeChunkAsync(string wavPath,
-        bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token)
+        bool isLocal, string? modelPath, IProgress<AsrProgress> progress, CancellationToken token,
+        Action<AsrSegment>? onSegment = null)
     {
         if (Backend == AsrBackend.TeleAi)
         {
             // 短语音识别：HTTPS + Bearer API Key，长音频自动切片
-            return await TeleAiClient.TranscribeAsync(
+            var tele = await TeleAiClient.TranscribeAsync(
                 Settings.TeleAiApiKey,
                 wavPath,
                 Settings.TeleAiBaseUrl,
                 progress,
                 token);
+            EmitSegments(tele, onSegment);
+            return tele;
         }
 
         if (Backend == AsrBackend.SiliconFlow)
@@ -348,7 +672,9 @@ public sealed partial class AppState
                 Settings.SiliconFlowBaseUrl,
                 Settings.SiliconFlowModel,
                 Settings.SiliconFlowApiKey);
-            return await remote.TranscribeAsync(wavPath, new AsrOptions(), progress, token);
+            var sf = await remote.TranscribeAsync(wavPath, new AsrOptions(), progress, token);
+            EmitSegments(sf, onSegment);
+            return sf;
         }
 
         if (Backend == AsrBackend.Custom)
@@ -361,13 +687,16 @@ public sealed partial class AppState
                 provider.BaseUrl,
                 provider.Model,
                 provider.ApiKey);
-            return await remote.TranscribeAsync(wavPath, new AsrOptions(), progress, token);
+            var custom = await remote.TranscribeAsync(wavPath, new AsrOptions(), progress, token);
+            EmitSegments(custom, onSegment);
+            return custom;
         }
 
-        // 走子进程：真能随时杀掉
+        // 走子进程：真能随时杀掉；CLI 每识别出一段就打印一行 SEG，这里实时转给 onSegment
         // 线程数由 Core 自己按一半核心决定；GPU 有原生库且用户没关掉时才尝试
         var result = await CliBridge.TranscribeAsync(wavPath, modelPath!, null, progress, token,
-            0, Settings.UseGpu && WhisperRuntimeInfo.GpuAvailable);
+            0, Settings.UseGpu && WhisperRuntimeInfo.GpuAvailable,
+            onSegment is null ? null : segment => onSegment(new AsrSegment(segment.Text, segment.Start, segment.End)));
         var segments = result.Segments
             .Select(s => new AsrSegment(s.Text, s.Start, s.End))
             .ToList();
@@ -410,13 +739,27 @@ public sealed partial class AppState
     private void FillTrack(TrackItem track, IEnumerable<SubtitleCue> cues)
     {
         PushUndo(Loc.T("Action.Recognition"), 0.5);
+        ReplaceTrackCues(track, cues, selectFirst: true);
+    }
+
+    /// <summary>识别开始时替换该轨字幕并留一次撤销快照（断点恢复时先显示已有部分）。</summary>
+    private void BeginTrackCues(TrackItem track, IEnumerable<SubtitleCue> cues)
+    {
+        PushUndo(Loc.T("Action.Recognition"), 0.5);
+        ReplaceTrackCues(track, cues, selectFirst: true);
+    }
+
+    /// <summary>替换一条轨道的字幕项，并通知时间轴/字幕列表刷新（不碰撤销和脏标记）。</summary>
+    private void ReplaceTrackCues(TrackItem track, IEnumerable<SubtitleCue> cues, bool selectFirst)
+    {
         track.Cues.Clear();
         foreach (var cue in cues)
             track.Cues.Add(NewCue(cue));
 
         if (ReferenceEquals(track, SelectedTrack))
         {
-            SelectedCue = track.Cues.FirstOrDefault();
+            if (selectFirst || SelectedCue is null || !track.Cues.Contains(SelectedCue))
+                SelectedCue = track.Cues.FirstOrDefault();
             NotifyCuesChanged();
             SchedulePreview();
         }

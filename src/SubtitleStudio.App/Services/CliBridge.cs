@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using SubtitleStudio.Core.Asr;
 using SubtitleStudio.Core.Media;
@@ -64,7 +65,8 @@ public static class CliBridge
         IProgress<AsrProgress>? progress,
         CancellationToken cancellationToken,
         int threads = 0,
-        bool useGpu = true)
+        bool useGpu = true,
+        Action<CliSegment>? onSegment = null)
     {
         var cli = Locate() ?? throw new FileNotFoundException(Loc.T("Error.CliMissing"));
 
@@ -113,6 +115,14 @@ public static class CliBridge
                 double.TryParse(line["PROGRESS ".Length..], NumberStyles.Float, CultureInfo.InvariantCulture, out var fraction))
             {
                 progress?.Report(new AsrProgress(Math.Clamp(fraction, 0, 1), Loc.T("Busy.RecognizingPercent", fraction * 100)));
+                return;
+            }
+
+            // 流式字幕：SEG <start> <end> <base64 utf8 文本>
+            if (line.StartsWith("SEG ", StringComparison.Ordinal) && onSegment is not null &&
+                TryParseSegment(line, out var segment))
+            {
+                onSegment(segment);
             }
         };
 
@@ -164,6 +174,33 @@ public static class CliBridge
         {
             TryDelete(jsonPath);
         }
+    }
+
+    private static bool TryParseSegment(string line, out CliSegment segment)
+    {
+        segment = null!;
+        var parts = line.Split(' ', 4, StringSplitOptions.None);
+        if (parts.Length < 4)
+            return false;
+        if (!double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var start) ||
+            !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var end))
+            return false;
+
+        string text;
+        try
+        {
+            text = Encoding.UTF8.GetString(Convert.FromBase64String(parts[3])).Trim();
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (text.Length == 0)
+            return false;
+
+        segment = new CliSegment(text, start, end);
+        return true;
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
