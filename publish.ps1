@@ -1,4 +1,4 @@
-# 打包成可直接双击运行的目录：dist\SubtitleStudio\
+﻿# 打包成可直接双击运行的目录：dist\SubtitleStudio\
 #   full（默认）：自包含，目标机不需要装 .NET
 #   -Mode slim：框架依赖，需要目标机装 .NET 10 Desktop Runtime
 #   两种模式都附带 ffmpeg；加 -Zip 额外压一个 zip；

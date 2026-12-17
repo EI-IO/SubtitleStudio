@@ -1,4 +1,4 @@
-# 下载 Vulkan 版 whisper 原生库到 tools\whisper\vulkan\runtimes\vulkan\win-x64
+﻿# 下载 Vulkan 版 whisper 原生库到 tools\whisper\vulkan\runtimes\vulkan\win-x64
 #
 # Whisper.net 把各后端的原生库分别打在独立的 NuGet 包里，这里只取 Vulkan：
 #   Whisper.net.Runtime.Vulkan
