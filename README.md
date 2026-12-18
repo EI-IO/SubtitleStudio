@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Turn the audio in a video into editable subtitles, then export them as transparent overlay videos or subtitle files.
 
-![Subtitle Studio](docs/screenshot.png)
+![Subtitle Studio](docs/01-main-window.png)
 
 ## What it does
 

@@ -4,7 +4,7 @@
 
 把视频里的声音变成可编辑的字幕，再导出成带透明字幕层的叠加视频或字幕文件。
 
-![Subtitle Studio](docs/screenshot.png)
+![Subtitle Studio](docs/01-main-window.png)
 
 ## 能做什么
 

@@ -18,7 +18,7 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 - `src/SubtitleStudio.Cli` — 命令行程序（`SubtitleStudio.Cli`），支持设置操作、模型列表以及 `--input <wav> --model <bin> --asr-json <out>` 识别并输出机器可读的流式行协议（见下）。
 - `src/SubtitleStudio.Core` — 与 UI 无关的核心：`Asr/`（provider 抽象、Whisper 本地识别、Vulkan 库定位、识别设置、幻觉过滤、标点、断句）、`Media/`（ffmpeg/ffprobe 调用、音频抽取、波形）、`Export/`（字幕/音频/视频导出）、`Subtitles/`、`Projects/`（工程文档与存储、识别断点）、`Models/`。
 - `tests/SubtitleStudio.Tests` — 无第三方测试框架的控制台测试运行器，引用 Core/Cli/App；三个正式工程都通过 `InternalsVisibleTo` 向它开放内部类型。
-- `tools/` — 开发辅助脚本；`models/` 放本地模型（`*.bin` 不进版本库）；`dist/` 是打包产物（按 `-Mode` 生成 `SubtitleStudio` 全量自包含包或 `SubtitleStudio-slim` 框架依赖包）。
+- `tools/` — 开发辅助脚本与随仓库提供的自定义构建 ffmpeg/ffprobe（`tools/ffmpeg/bin/`）；`models/` 放本地模型（`*.bin` 不进版本库）；`dist/` 是打包产物（按 `-Mode` 生成 `SubtitleStudio` 全量自包含包或 `SubtitleStudio-slim` 框架依赖包）。
 
 ## 构建与运行
 
@@ -89,7 +89,7 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 
 ## 版本与发布
 
-- 版本号来源是 `src/Directory.Build.props` 的 `<Version>`（当前 `1.1.6-dev`）。改版本时要同步：`installer.iss` 的 `#define AppVersion`（及首部注释里的版本）、`msix/AppxManifest.xml` 的 `Version`（`x.y.z.0`）、`PRIVACY.txt` 第 2 行的中文版本号；`installer.ps1` 从 props 自动读版本，`installer.iss` 会把 `-dev` 去掉用于 `VersionInfoVersion`。
+- 版本号来源是 `src/Directory.Build.props` 的 `<Version>`（当前 `1.1.6-dev`）。改版本时要同步：`installer.iss` 的 `#define AppVersion`（及首部注释里的版本）、`msix/AppxManifest.xml` 的 `Version`（`x.y.z.0`）；`installer.ps1` 从 props 自动读版本，`installer.iss` 会把 `-dev` 去掉用于 `VersionInfoVersion`。
 - `publish.ps1 [-Mode slim] [-Zip] [-NoModel]`：发布 App 与 CLI 到 `dist\SubtitleStudio`（full，自包含）或 `dist\SubtitleStudio-slim`（slim，需要 .NET 10 Desktop Runtime）；复制 `tools\ffmpeg\bin`（去掉 ffplay）和根目录 `models\ggml-*.bin`（除非 `-NoModel`），清理 `config/`、日志、非 win-x64 的 runtimes、调试文件和其他 Avalonia 后端，并设置可执行文件完整性；`-Zip` 生成 `dist\SubtitleStudio-{Mode}.zip`。
 - `installer.ps1 [-Mode slim] [-IsccPath]`：需要 Inno Setup 6.5+；`installer.iss` 安装是按用户安装、可免管理员权限；产物 `dist\SubtitleStudio-Setup-<ver>.exe` 或 `dist\SubtitleStudio-Slim-Setup-<ver>.exe`。
 - `msix/make-msix.ps1`：从 `dist\SubtitleStudio` 打 MSIX（需 `tools\sdkbt\x64\makeappx.exe`，可用 `-Pfxcert`/`-PfxPassword` 自签名），版本取自 `msix/AppxManifest.xml`，详见 `msix/README-MSIX.md`。
@@ -97,7 +97,7 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 
 ## 修改与提交前检查
 
-- 保持改动聚焦，不要顺手重构无关文件；不要把 `bin/`、`obj/`、`dist/`、`.tmp/`、`models/*.bin`、`tools/ffmpeg/`、`tools/sdkbt/`、`config/`、`*.log` 提交进去（见 `.gitignore`）。
+- 保持改动聚焦，不要顺手重构无关文件；不要把 `bin/`、`obj/`、`dist/`、`.tmp/`、`models/*.bin`、`tools/sdkbt/`、`config/`、`*.log` 提交进去（见 `.gitignore`）。
 - 仓库同时存在 LF 与 CRLF 文件，编辑时保留原文件的行尾；用会重写文件内容的工具后检查 diff，必要时修正行尾。
 - PowerShell 脚本（`*.ps1`）必须保留 UTF-8 BOM（文件开头 EF BB BF）：Windows PowerShell 5.1 在没有 BOM 时会按系统 ANSI 代码页（GBK）解码，UTF-8 中文注释会变成乱码并导致语法错误。修改或新增 `.ps1` 时保持/补上 BOM，不要用会去掉 BOM 的方式重写。
 - 改界面前先查语言包键，zh/en 两份同步增删；不硬编码文案。
