@@ -89,9 +89,9 @@ Subtitle Studio 是 Windows 10/11 x64 的本地字幕制作工具：导入音频
 
 ## 版本与发布
 
-- 版本号来源是 `src/Directory.Build.props` 的 `<Version>`（当前 `1.1.6-dev`）。改版本时要同步：`installer.iss` 的 `#define AppVersion`（及首部注释里的版本）、`msix/AppxManifest.xml` 的 `Version`（`x.y.z.0`）；`installer.ps1` 从 props 自动读版本，`installer.iss` 会把 `-dev` 去掉用于 `VersionInfoVersion`。
-- `publish.ps1 [-Mode slim] [-Zip] [-NoModel]`：发布 App 与 CLI 到 `dist\SubtitleStudio`（full，自包含）或 `dist\SubtitleStudio-slim`（slim，需要 .NET 10 Desktop Runtime）；复制 `tools\ffmpeg\bin`（去掉 ffplay）和根目录 `models\ggml-*.bin`（除非 `-NoModel`），清理 `config/`、日志、非 win-x64 的 runtimes、调试文件和其他 Avalonia 后端，并设置可执行文件完整性；`-Zip` 生成 `dist\SubtitleStudio-{Mode}.zip`。
-- `installer.ps1 [-Mode slim] [-IsccPath]`：需要 Inno Setup 6.5+；`installer.iss` 安装是按用户安装、可免管理员权限；产物 `dist\SubtitleStudio-Setup-<ver>.exe` 或 `dist\SubtitleStudio-Slim-Setup-<ver>.exe`。
+- 版本号来源是 `src/Directory.Build.props` 的 `<Version>`（当前 `1.1.6`）。改版本时要同步：`installer.iss` 的 `#define AppVersion`（及首部注释里的版本）、`msix/AppxManifest.xml` 的 `Version`（`x.y.z.0`）；`installer.ps1` 从 props 自动读版本，`installer.iss` 会把 `-dev` 去掉用于 `VersionInfoVersion`。
+- `publish.ps1 [-Mode slim] [-Zip] [-NoModel]`：发布 App 与 CLI 到 `dist\SubtitleStudio`（full，自包含）或 `dist\SubtitleStudio-slim`（slim，需要 .NET 10 Desktop Runtime）；复制 `tools\ffmpeg\bin`（去掉 ffplay）和根目录 `models\ggml-*.bin`（除非 `-NoModel`），清理 `config/`、日志、非 win-x64 的 runtimes、调试文件和其他 Avalonia 后端，并设置可执行文件完整性；`-Zip` 生成带版本号的 `dist\SubtitleStudio-{Mode}-<ver>.zip`（发布目录保留给 `installer.ps1` / MSIX 使用）。
+- `installer.ps1 [-Mode slim] [-IsccPath]`：需要 Inno Setup 6.5+；`installer.iss` 安装是按用户安装、可免管理员权限；产物 `dist\SubtitleStudio-Setup-<ver>.exe` 或 `dist\SubtitleStudio-Slim-Setup-<ver>.exe`；成功后会删除对应的 `dist\SubtitleStudio[-slim]` 发布目录，并按 `dist\` 下现有产物重算 `SHA256SUMS.txt`（因此 `installer.ps1` 应排在 `publish.ps1` 与 MSIX 之后，重复编译安装包前需重新运行 `publish.ps1`）。
 - `msix/make-msix.ps1`：从 `dist\SubtitleStudio` 打 MSIX（需 `tools\sdkbt\x64\makeappx.exe`，可用 `-Pfxcert`/`-PfxPassword` 自签名），版本取自 `msix/AppxManifest.xml`，详见 `msix/README-MSIX.md`。
 - 发布产物不含 README、Vulkan 库与用户配置；README 只随源码包。
 

@@ -61,6 +61,41 @@ The Releases page offers four packages:
 - The **Shortcuts** button opens a panel listing all proofreading shortcuts (play/pause, previous/next subtitle, nudge timing, undo/redo and more) where you can rebind them.
 - Click or drag on empty timeline space to seek. Drag a subtitle block to move it, drag its edges to change the duration, right-click empty space to add a subtitle, and right-click a block to delete it.
 
+### Keyboard and mouse shortcuts
+
+The proofreading shortcuts below can be rebound in **Shortcuts**: click the key button, press the new shortcut, and press `Esc` to cancel. Conflicting shortcuts are not saved, and **Reset all** restores the defaults.
+
+| Action | Default shortcut |
+|---|---|
+| Play / pause | `space` |
+| Previous subtitle | `up` |
+| Next subtitle | `down` |
+| Move subtitle earlier | `left` |
+| Move subtitle later | `right` |
+| Move subtitle end earlier | `Alt+left` |
+| Move subtitle end later | `Alt+right` |
+| Undo | `Ctrl+Z` |
+| Redo | `Ctrl+Y` |
+| Jump to the start of the selected subtitle | `enter` |
+| Delete the selected subtitle | `delete` |
+
+- Timing shortcuts move in 0.05 s steps; hold `Shift` to use 0.5 s steps. `Ctrl+Shift+Z` also works for redo.
+- The proofreading shortcuts are ignored while you are typing in a text box or using controls such as a drop-down, button or slider.
+
+| Timeline and other shortcuts | How |
+|---|---|
+| Zoom the timeline continuously | `Ctrl` + mouse wheel over the timeline (anchored at the playhead) |
+| Fine zoom in / out | `Ctrl` + `+` / `Ctrl` + `-` (main keyboard or numeric keypad) |
+| Zoom with the toolbar buttons | Click `+` / `−`; hold `Ctrl` while clicking for finer steps |
+| Scroll the timeline horizontally | Mouse wheel |
+| Pan the timeline | Middle-button drag, or `Alt` + left-button drag |
+| Seek | Click or drag empty space on the timeline |
+| Move a subtitle / change its duration | Drag the subtitle block / drag its left or right edge |
+| Resize an export region | Drag the region's left or right edge |
+| Subtitles and export regions | Right-click the timeline to add or delete a subtitle or export region |
+| Add a model name in Settings | Type the name in the model box and press `enter` |
+| Rename a project | Right-click the project in the project manager → **Rename**, type the name and press `enter`; press `Esc` to cancel |
+
 ### Style and preview
 
 The style bar controls font, size, color, outline, bold, italic, bottom margin and quality. Custom `.ttf`, `.otf` and `.ttc` fonts can be imported. The preview shows the subtitle over a checkerboard background, where the checkerboard represents transparency.

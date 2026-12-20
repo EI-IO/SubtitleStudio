@@ -1,7 +1,7 @@
 ﻿# 打包成可直接双击运行的目录：dist\SubtitleStudio\
 #   full（默认）：自包含，目标机不需要装 .NET
 #   -Mode slim：框架依赖，需要目标机装 .NET 10 Desktop Runtime
-#   两种模式都附带 ffmpeg；加 -Zip 额外压一个 zip；
+#   两种模式都附带 ffmpeg；加 -Zip 额外压一个带版本号的 zip（dist\SubtitleStudio-<Mode>-<版本>.zip）；
 #   加 -NoModel 不打包模型（首次运行在「设置 → 本地模型」里下载）
 #
 # 运行前需要把 ffmpeg 放到 tools\ffmpeg\bin\（ffmpeg.exe + ffprobe.exe + 依赖 dll）。
@@ -16,6 +16,13 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent $root
 $tools = Join-Path $repo '.tools'
+
+# 版本号只维护 src\Directory.Build.props 一处，zip 文件名跟着走（与 installer.ps1 一致）
+$props = Get-Content (Join-Path $root 'src\Directory.Build.props') -Raw
+if ($props -notmatch '<Version>([^<]+)</Version>') {
+    throw '没在 src\Directory.Build.props 里找到 <Version>'
+}
+$version = $Matches[1].Trim()
 
 $dotnet = 'dotnet'
 $restoreSource = @()
@@ -166,7 +173,7 @@ $size = (Get-ChildItem $dist -Recurse -File | Measure-Object -Property Length -S
 Write-Host ("`nOK -> {0}  ({1:0.0} MB, {2} 个文件)" -f $dist, ($size / 1MB), (Get-ChildItem $dist -Recurse -File).Count)
 
 if ($Zip) {
-    $zipPath = Join-Path $root ("dist\SubtitleStudio-{0}.zip" -f $Mode)
+    $zipPath = Join-Path $root ("dist\SubtitleStudio-{0}-{1}.zip" -f $Mode, $version)
     Write-Host "压缩中 ..."
     New-Zip $dist $zipPath
     Write-Host ("ZIP -> {0}  ({1:0.0} MB)" -f $zipPath, ((Get-Item $zipPath).Length / 1MB))

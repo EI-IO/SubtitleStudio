@@ -77,3 +77,22 @@ $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & icacls $setup /setintegritylevel Medium /q 2>&1 | Out-Null
 $ErrorActionPreference = $prevEap
+
+# 安装包已经打好，发布目录（临时展开的整套文件）不再需要，删掉省空间。
+# 失败只警告：即便目录留着，安装包和 zip 也已经是完整的。
+if (Test-Path $source) {
+    try {
+        Remove-Item -LiteralPath $source -Recurse -Force -ErrorAction Stop
+        Write-Host "已删除发布目录：$source"
+    } catch {
+        Write-Warning "发布目录删不掉（$($_.Exception.Message)），可稍后手动删除：$source"
+    }
+}
+
+# dist 下现有的安装包和 zip 一起算校验和，省得每次构建后再手工生成
+$distDir = Join-Path $root 'dist'
+$sumsPath = Join-Path $distDir 'SHA256SUMS.txt'
+Get-ChildItem $distDir -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name |
+    ForEach-Object { '{0} *{1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+    Set-Content $sumsPath -Encoding ascii
+Write-Host "已更新校验文件：$sumsPath"
