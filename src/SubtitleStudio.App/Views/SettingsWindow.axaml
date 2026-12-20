@@ -72,10 +72,20 @@
                      IsVisible="False"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      Background="Transparent"
-                     BorderThickness="0">
+                     BorderThickness="0"
+                     SelectionChanged="OnSiliconModelSelectionChanged">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="×"
+                            IsVisible="{Binding ShowRemove}"
+                            Click="OnRemoveSiliconModel"
+                            ToolTip.Tip="{DynamicResource L.Settings.Custom.RemoveModel}"
+                            FontSize="13" Padding="6,0" MinWidth="0" Height="22" MinHeight="0"
+                            Margin="6,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -107,10 +117,20 @@
                      IsVisible="False"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      Background="Transparent"
-                     BorderThickness="0">
+                     BorderThickness="0"
+                     SelectionChanged="OnTeleAiModelSelectionChanged">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="×"
+                            IsVisible="{Binding ShowRemove}"
+                            Click="OnRemoveTeleAiModel"
+                            ToolTip.Tip="{DynamicResource L.Settings.Custom.RemoveModel}"
+                            FontSize="13" Padding="6,0" MinWidth="0" Height="22" MinHeight="0"
+                            Margin="6,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
@@ -143,10 +163,20 @@
                      IsVisible="False"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      Background="Transparent"
-                     BorderThickness="0">
+                     BorderThickness="0"
+                     SelectionChanged="OnCustomModelSelectionChanged">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="×"
+                            IsVisible="{Binding ShowRemove}"
+                            Click="OnRemoveCustomModel"
+                            ToolTip.Tip="{DynamicResource L.Settings.Custom.RemoveModel}"
+                            FontSize="13" Padding="6,0" MinWidth="0" Height="22" MinHeight="0"
+                            Margin="6,0,0,0" VerticalAlignment="Center" />
+                  </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>

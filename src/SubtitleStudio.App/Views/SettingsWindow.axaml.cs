@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Net.Http;
 using Avalonia;
 using Avalonia.Controls;
@@ -293,45 +294,120 @@ public partial class SettingsWindow : Window
     /// <summary>把连接测试拉到的模型和手动添加的模型列在下方。</summary>
     private void UpdateCustomModelList()
     {
-        var models = _editingCustom?.CachedModels.ToList() ?? new List<string>();
+        var models = _editingCustom?.CachedModels
+            .Select(m => new ModelListEntry(m, removable: true))
+            .ToList() ?? new List<ModelListEntry>();
         CustomModelList.ItemsSource = models;
         CustomModelList.IsVisible = models.Count > 0;
 
         if (_editingCustom is null || models.Count == 0)
+        {
+            UpdateRemoveButtons(CustomModelList);
             return;
+        }
 
         var current = _editingCustom.Model?.Trim();
         CustomModelList.SelectedItem = string.IsNullOrEmpty(current)
             ? null
-            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+            : models.FirstOrDefault(m => string.Equals(m.Name, current, StringComparison.Ordinal));
+        UpdateRemoveButtons(CustomModelList);
     }
 
     /// <summary>把硅基流动拉到的模型和手动添加的模型列在下方。</summary>
     private void UpdateSiliconModelList()
     {
-        var models = _settings.SiliconFlowModels.ToList();
+        var models = _settings.SiliconFlowModels
+            .Select(m => new ModelListEntry(m, removable: true))
+            .ToList();
         SiliconModelList.ItemsSource = models;
         SiliconModelList.IsVisible = models.Count > 0;
 
         var current = _settings.SiliconFlowModel?.Trim();
         SiliconModelList.SelectedItem = string.IsNullOrEmpty(current)
             ? null
-            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+            : models.FirstOrDefault(m => string.Equals(m.Name, current, StringComparison.Ordinal));
+        UpdateRemoveButtons(SiliconModelList);
     }
 
     /// <summary>天翼星辰的短语音识别没有模型参数：内置入口加手动添加的名称，只用于菜单显示。</summary>
     private void UpdateTeleAiModelList()
     {
         var fixedEntry = Loc.T("Label.TeleAiEntry");
-        var models = new List<string> { fixedEntry };
-        models.AddRange(_settings.TeleAiModels);
+        var models = new List<ModelListEntry> { new(fixedEntry, removable: false) };
+        models.AddRange(_settings.TeleAiModels.Select(m => new ModelListEntry(m, removable: true)));
         TeleAiModelList.ItemsSource = models;
         TeleAiModelList.IsVisible = true;
 
         var current = _settings.TeleAiModel?.Trim();
         TeleAiModelList.SelectedItem = string.IsNullOrEmpty(current)
-            ? fixedEntry
-            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+            ? models[0]
+            : models.FirstOrDefault(m => string.Equals(m.Name, current, StringComparison.Ordinal));
+        UpdateRemoveButtons(TeleAiModelList);
+    }
+
+    private void OnCustomModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        => UpdateRemoveButtons(CustomModelList);
+
+    private void OnSiliconModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        => UpdateRemoveButtons(SiliconModelList);
+
+    private void OnTeleAiModelSelectionChanged(object? sender, SelectionChangedEventArgs e)
+        => UpdateRemoveButtons(TeleAiModelList);
+
+    /// <summary>选中的那一行才显示右侧的 ×；天翼星辰的内置入口不可删。</summary>
+    private static void UpdateRemoveButtons(ListBox list)
+    {
+        if (list.ItemsSource is not IEnumerable<ModelListEntry> entries)
+            return;
+
+        var selected = list.SelectedItem;
+        foreach (var entry in entries)
+            entry.ShowRemove = entry.Removable && ReferenceEquals(entry, selected);
+    }
+
+    private void OnRemoveCustomModel(object? sender, RoutedEventArgs e)
+    {
+        if (_editingCustom is null || sender is not Button { DataContext: ModelListEntry entry })
+            return;
+
+        if (!_editingCustom.CachedModels.Remove(entry.Name))
+            return;
+
+        if (string.Equals(_editingCustom.Model, entry.Name, StringComparison.Ordinal))
+            _editingCustom.Model = string.Empty;
+
+        UpdateCustomModelList();
+        CustomStatus.Text = Loc.T("Settings.Status.CustomModelRemoved", entry.Name);
+    }
+
+    private void OnRemoveSiliconModel(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ModelListEntry entry })
+            return;
+
+        if (!_settings.SiliconFlowModels.Remove(entry.Name))
+            return;
+
+        if (string.Equals(_settings.SiliconFlowModel, entry.Name, StringComparison.Ordinal))
+            _settings.SiliconFlowModel = string.Empty;
+
+        UpdateSiliconModelList();
+        SiliconStatus.Text = Loc.T("Settings.Status.CustomModelRemoved", entry.Name);
+    }
+
+    private void OnRemoveTeleAiModel(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ModelListEntry entry } || !entry.Removable)
+            return;
+
+        if (!_settings.TeleAiModels.Remove(entry.Name))
+            return;
+
+        if (string.Equals(_settings.TeleAiModel, entry.Name, StringComparison.Ordinal))
+            _settings.TeleAiModel = string.Empty;
+
+        UpdateTeleAiModelList();
+        TeleAiStatus.Text = Loc.T("Settings.Status.CustomModelRemoved", entry.Name);
     }
 
     /// <summary>在模型列表下方输入模型名，按回车加入列表；点列表里的模型不会改动当前模型。</summary>
@@ -947,4 +1023,37 @@ public partial class SettingsWindow : Window
 
         Saved?.Invoke(result);
     }
+}
+
+/// <summary>设置页模型列表的一行；选中可删的条目后右侧才显示 ×。</summary>
+internal sealed class ModelListEntry : INotifyPropertyChanged
+{
+    private bool _showRemove;
+
+    public ModelListEntry(string name, bool removable)
+    {
+        Name = name;
+        Removable = removable;
+    }
+
+    public string Name { get; }
+
+    public bool Removable { get; }
+
+    public bool ShowRemove
+    {
+        get => _showRemove;
+        set
+        {
+            if (_showRemove == value)
+                return;
+
+            _showRemove = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRemove)));
+        }
+    }
+
+    public override string ToString() => Name;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
 }
