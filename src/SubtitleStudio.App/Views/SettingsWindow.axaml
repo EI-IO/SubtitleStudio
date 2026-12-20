@@ -65,6 +65,23 @@
               <Button x:Name="FetchSiliconButton" Content="{DynamicResource L.Settings.ConnectTest}" Click="OnFetchSilicon" />
               <TextBlock x:Name="SiliconStatus" VerticalAlignment="Center" Opacity="0.7" TextWrapping="Wrap" />
             </StackPanel>
+
+            <TextBlock Text="{DynamicResource L.Settings.Custom.Model}" FontSize="12" Opacity="0.7" />
+            <ListBox x:Name="SiliconModelList"
+                     MaxHeight="140"
+                     IsVisible="False"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     Background="Transparent"
+                     BorderThickness="0">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBox x:Name="SiliconModelInput"
+                     Watermark="{DynamicResource L.Settings.Custom.ModelAddWatermark}"
+                     KeyDown="OnSiliconModelInputKeyDown" />
           </StackPanel>
 
           <!-- 天翼星辰 -->
@@ -81,6 +98,25 @@
               <Button x:Name="TestTeleAiButton" Content="{DynamicResource L.Settings.TestConnection}" Click="OnTestTeleAi" />
               <TextBlock x:Name="TeleAiStatus" VerticalAlignment="Center" Opacity="0.7" />
             </StackPanel>
+
+            <TextBlock Text="{DynamicResource L.Settings.TeleAi.ModelHint}"
+                       FontSize="11" Opacity="0.55" TextWrapping="Wrap" />
+            <TextBlock Text="{DynamicResource L.Settings.Custom.Model}" FontSize="12" Opacity="0.7" />
+            <ListBox x:Name="TeleAiModelList"
+                     MaxHeight="140"
+                     IsVisible="False"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     Background="Transparent"
+                     BorderThickness="0">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBox x:Name="TeleAiModelInput"
+                     Watermark="{DynamicResource L.Settings.Custom.ModelAddWatermark}"
+                     KeyDown="OnTeleAiModelInputKeyDown" />
           </StackPanel>
 
           <!-- 自定义 OpenAI 兼容提供商 -->

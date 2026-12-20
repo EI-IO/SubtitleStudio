@@ -167,9 +167,6 @@ public sealed partial class AppState : ObservableObject
     /// <summary>当前选中的本地模型；为 null 时用目录里最好的那个。</summary>
     [ObservableProperty] private LocalModel? _selectedModel;
 
-    /// <summary>云端拉到的模型列表（设置窗口用）。</summary>
-    public ObservableCollection<RemoteModel> SiliconFlowModels { get; } = new();
-
     /// <summary>模型菜单按钮上显示的字。</summary>
     public string ModelLabel
     {
@@ -198,7 +195,9 @@ public sealed partial class AppState : ObservableObject
                     ? $"{p.Name} · {ShortModel(p.Model)}"
                     : Loc.T("Label.CustomProviderMissing");
 
-            return Loc.T("Label.TeleAiShort");
+            return string.IsNullOrWhiteSpace(Settings.TeleAiModel)
+                ? Loc.T("Label.TeleAiShort")
+                : Loc.T("AudioInfo.TeleAiModel", ShortModel(Settings.TeleAiModel));
         }
     }
 
@@ -317,9 +316,9 @@ public sealed partial class AppState : ObservableObject
     {
         if (key == "siliconflow")
         {
-            SiliconFlowModels.Clear();
-            foreach (var model in models)
-                SiliconFlowModels.Add(model);
+            // 设置窗口连接测试拉到的新模型并进已有列表，保留手动添加的项
+            Settings.SiliconFlowModels = models.Select(m => m.Id).Union(Settings.SiliconFlowModels).ToList();
+            SaveSettings();
             return;
         }
 
@@ -339,7 +338,9 @@ public sealed partial class AppState : ObservableObject
         AsrBackend.Custom => Settings.ActiveCustomProvider() is { } p
             ? $"{p.Name} · {ShortModel(p.Model)}"
             : Loc.T("AudioInfo.CustomMissing"),
-        _ => Loc.T("AudioInfo.TeleAi")
+        _ => string.IsNullOrWhiteSpace(Settings.TeleAiModel)
+            ? Loc.T("AudioInfo.TeleAi")
+            : Loc.T("AudioInfo.TeleAiModel", ShortModel(Settings.TeleAiModel))
     };
 
     /// <summary>缺凭证时由界面弹出提醒；返回 true 表示已经补好，可以继续识别。</summary>
@@ -359,18 +360,25 @@ public sealed partial class AppState : ObservableObject
         OnPropertyChanged(nameof(ModelLabel));
     }
 
-    /// <summary>切到天翼星辰（短语音识别）。</summary>
-    public void UseTeleAi()
+    /// <summary>切到天翼星辰的某个名称；短语音识别接口没有模型参数，名称只用于菜单与状态栏显示。</summary>
+    public void UseTeleAiModel(string? model)
     {
-        if (Backend == AsrBackend.TeleAi) return;
-
+        Settings.TeleAiModel = model?.Trim() ?? string.Empty;
         Settings.Backend = AsrBackend.TeleAi;
         SaveSettings();
-        Backend = AsrBackend.TeleAi;
-        UpdateCredentialStatus(AsrBackend.TeleAi);
-        AudioInfo = Loc.T("AudioInfo.TeleAi");
+
+        if (Backend != AsrBackend.TeleAi)
+        {
+            Backend = AsrBackend.TeleAi;
+            UpdateCredentialStatus(AsrBackend.TeleAi);
+        }
+
+        AudioInfo = DescribeBackend();
         OnPropertyChanged(nameof(ModelLabel));
     }
+
+    /// <summary>切到天翼星辰（短语音识别）。</summary>
+    public void UseTeleAi() => UseTeleAiModel(Settings.TeleAiModel);
 
     /// <summary>拉硅基流动的模型列表（只留语音识别类）。</summary>
     public async Task<string> RefreshSiliconFlowModelsAsync(CancellationToken cancellationToken = default)
@@ -383,9 +391,8 @@ public sealed partial class AppState : ObservableObject
             var models = await Core.Asr.SiliconFlowClient.ListModelsAsync(
                 Settings.SiliconFlowBaseUrl, Settings.SiliconFlowApiKey, cancellationToken);
 
-            SiliconFlowModels.Clear();
-            foreach (var model in models)
-                SiliconFlowModels.Add(model);
+            Settings.SiliconFlowModels = models.Select(m => m.Id).Union(Settings.SiliconFlowModels).ToList();
+            SaveSettings();
 
             return models.Count == 0
                 ? Loc.T("Settings.Status.SiliconEmpty")

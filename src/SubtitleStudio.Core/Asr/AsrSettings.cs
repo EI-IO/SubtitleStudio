@@ -64,12 +64,21 @@ public sealed class AsrSettings
 
     public string SiliconFlowModel { get; set; } = "FunAudioLLM/SenseVoiceSmall";
 
+    /// <summary>模型菜单里列出的模型（连接测试拉取 + 手动添加），下次启动不用重新测。</summary>
+    public List<string> SiliconFlowModels { get; set; } = new();
+
     // —— 天翼星辰（短语音识别，只要 API Key）——
     /// <summary>控制台的 sk- 密钥，请求头 Authorization: Bearer。</summary>
     public string TeleAiApiKey { get; set; } = string.Empty;
 
     /// <summary>接入点，默认 api-maas.teleai.com.cn。</summary>
     public string TeleAiBaseUrl { get; set; } = TeleAiClient.DefaultBaseUrl;
+
+    /// <summary>模型菜单里列出的名称（短语音识别接口没有模型参数，这些名字只用于菜单显示）。</summary>
+    public List<string> TeleAiModels { get; set; } = new();
+
+    /// <summary>模型菜单里选中的天翼星辰名称；空表示用内置的「短语音识别」。</summary>
+    public string TeleAiModel { get; set; } = string.Empty;
 
     /// <summary>识别前先过一道 ffmpeg 降噪（高通去轰声 + afftdn 去底噪）；背景嘈杂的素材明显更准，干净素材也无害。</summary>
     public bool Denoise { get; set; } = true;
@@ -138,8 +147,11 @@ public sealed class AsrSettings
         SiliconFlowBaseUrl = SiliconFlowBaseUrl,
         SiliconFlowApiKey = SiliconFlowApiKey,
         SiliconFlowModel = SiliconFlowModel,
+        SiliconFlowModels = new List<string>(SiliconFlowModels),
         TeleAiApiKey = TeleAiApiKey,
         TeleAiBaseUrl = TeleAiBaseUrl,
+        TeleAiModels = new List<string>(TeleAiModels),
+        TeleAiModel = TeleAiModel,
         Denoise = Denoise,
         Vad = Vad,
 

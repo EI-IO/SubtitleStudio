@@ -259,6 +259,22 @@ public partial class SettingsWindow : Window
                 : Loc.T("Settings.Status.NoCachedModels");
             UpdateCustomModelList();
         }
+
+        if (key == "siliconflow")
+        {
+            SiliconModelInput.Text = string.Empty;
+            UpdateSiliconModelList();
+            SiliconStatus.Text = _settings.SiliconFlowModels.Count > 0
+                ? Loc.T("Settings.Status.CachedModels", _settings.SiliconFlowModels.Count)
+                : Loc.T("Settings.Status.NoCachedModels");
+        }
+
+        if (key == "teleai")
+        {
+            TeleAiModelInput.Text = string.Empty;
+            UpdateTeleAiModelList();
+            TeleAiStatus.Text = string.Empty;
+        }
     }
 
     /// <summary>把自定义表单里的值写回正在编辑的提供商（取消整个窗口时这份副本会被丢弃）。</summary>
@@ -290,6 +306,34 @@ public partial class SettingsWindow : Window
             : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
     }
 
+    /// <summary>把硅基流动拉到的模型和手动添加的模型列在下方。</summary>
+    private void UpdateSiliconModelList()
+    {
+        var models = _settings.SiliconFlowModels.ToList();
+        SiliconModelList.ItemsSource = models;
+        SiliconModelList.IsVisible = models.Count > 0;
+
+        var current = _settings.SiliconFlowModel?.Trim();
+        SiliconModelList.SelectedItem = string.IsNullOrEmpty(current)
+            ? null
+            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+    }
+
+    /// <summary>天翼星辰的短语音识别没有模型参数：内置入口加手动添加的名称，只用于菜单显示。</summary>
+    private void UpdateTeleAiModelList()
+    {
+        var fixedEntry = Loc.T("Label.TeleAiEntry");
+        var models = new List<string> { fixedEntry };
+        models.AddRange(_settings.TeleAiModels);
+        TeleAiModelList.ItemsSource = models;
+        TeleAiModelList.IsVisible = true;
+
+        var current = _settings.TeleAiModel?.Trim();
+        TeleAiModelList.SelectedItem = string.IsNullOrEmpty(current)
+            ? fixedEntry
+            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+    }
+
     /// <summary>在模型列表下方输入模型名，按回车加入列表；点列表里的模型不会改动当前模型。</summary>
     private void OnCustomModelInputKeyDown(object? sender, KeyEventArgs e)
     {
@@ -312,6 +356,56 @@ public partial class SettingsWindow : Window
         }
 
         CustomModelInput.Text = string.Empty;
+        e.Handled = true;
+    }
+
+    private void OnSiliconModelInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+
+        var model = SiliconModelInput.Text?.Trim();
+        if (string.IsNullOrEmpty(model))
+            return;
+
+        if (_settings.SiliconFlowModels.Any(m => string.Equals(m, model, StringComparison.Ordinal)))
+        {
+            SiliconStatus.Text = Loc.T("Settings.Status.CustomModelExists", model);
+        }
+        else
+        {
+            _settings.SiliconFlowModels.Add(model);
+            UpdateSiliconModelList();
+            SiliconStatus.Text = Loc.T("Settings.Status.CustomModelAdded", model);
+        }
+
+        SiliconModelInput.Text = string.Empty;
+        e.Handled = true;
+    }
+
+    private void OnTeleAiModelInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+
+        var model = TeleAiModelInput.Text?.Trim();
+        if (string.IsNullOrEmpty(model))
+            return;
+
+        var fixedEntry = Loc.T("Label.TeleAiEntry");
+        if (string.Equals(model, fixedEntry, StringComparison.Ordinal)
+            || _settings.TeleAiModels.Any(m => string.Equals(m, model, StringComparison.Ordinal)))
+        {
+            TeleAiStatus.Text = Loc.T("Settings.Status.CustomModelExists", model);
+        }
+        else
+        {
+            _settings.TeleAiModels.Add(model);
+            UpdateTeleAiModelList();
+            TeleAiStatus.Text = Loc.T("Settings.Status.CustomModelAdded", model);
+        }
+
+        TeleAiModelInput.Text = string.Empty;
         e.Handled = true;
     }
 
@@ -620,11 +714,16 @@ public partial class SettingsWindow : Window
         try
         {
             var models = await SiliconFlowClient.ListModelsAsync(SiliconBaseUrl.Text ?? _settings.SiliconFlowBaseUrl, key);
+            // 保留手动添加的模型，别让下一次连接测试把它们冲掉
+            _settings.SiliconFlowModels = models.Select(m => m.Id).Union(_settings.SiliconFlowModels).ToList();
+            UpdateSiliconModelList();
             CloudModelsFetched?.Invoke("siliconflow", models);
 
             SiliconStatus.Text = models.Count == 0
-                ? Loc.T("Settings.Status.SiliconEmpty")
-                : Loc.T("Settings.Status.SiliconOk", models.Count);
+                ? (_settings.SiliconFlowModels.Count > 0
+                    ? Loc.T("Settings.Status.CachedModels", _settings.SiliconFlowModels.Count)
+                    : Loc.T("Settings.Status.SiliconEmpty"))
+                : Loc.T("Settings.Status.SiliconOk", _settings.SiliconFlowModels.Count);
         }
         catch (Exception ex)
         {

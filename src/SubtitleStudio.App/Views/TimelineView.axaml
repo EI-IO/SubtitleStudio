@@ -47,8 +47,8 @@
       <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6">
         <Button Content="{Binding State.PlayText}" Click="OnPlayPause" Padding="10,2" FontSize="12"
                 ToolTip.Tip="{DynamicResource L.Tip.Play}" />
-        <Button Content="−" Click="OnZoomOut" PointerPressed="OnZoomButtonPointerPressed" Padding="8,2" FontSize="12" ToolTip.Tip="{DynamicResource L.Tip.ZoomOut}" />
-        <Button Content="+" Click="OnZoomIn" PointerPressed="OnZoomButtonPointerPressed" Padding="8,2" FontSize="12" ToolTip.Tip="{DynamicResource L.Tip.ZoomIn}" />
+        <Button x:Name="ZoomOutButton" Content="−" Click="OnZoomOut" Padding="8,2" FontSize="12" ToolTip.Tip="{DynamicResource L.Tip.ZoomOut}" />
+        <Button x:Name="ZoomInButton" Content="+" Click="OnZoomIn" Padding="8,2" FontSize="12" ToolTip.Tip="{DynamicResource L.Tip.ZoomIn}" />
       </StackPanel>
     </Grid>
 

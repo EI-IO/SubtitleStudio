@@ -21,6 +21,9 @@ public partial class TimelineView : UserControl
     public TimelineView()
     {
         InitializeComponent();
+        // Button 自己会处理 PointerPressed，XAML 上挂的处理器收不到；用隧道并允许已处理事件才能读到 Ctrl。
+        ZoomOutButton.AddHandler(InputElement.PointerPressedEvent, OnZoomButtonPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ZoomInButton.AddHandler(InputElement.PointerPressedEvent, OnZoomButtonPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private AppState? State => (DataContext as TimelineViewModel)?.State;
@@ -161,19 +164,24 @@ public partial class TimelineView : UserControl
             Icon = state.Backend == AsrBackend.SiliconFlow ? Check() : null
         };
 
-        if (state.SiliconFlowModels.Count == 0)
+        var siliconModels = state.Settings.SiliconFlowModels.ToList();
+        var currentSilicon = state.Settings.SiliconFlowModel?.Trim();
+        if (!string.IsNullOrEmpty(currentSilicon) && !siliconModels.Any(m => string.Equals(m, currentSilicon, StringComparison.Ordinal)))
+            siliconModels.Insert(0, currentSilicon);
+
+        if (siliconModels.Count == 0)
         {
             silicon.Items.Add(new MenuItem { Header = Loc.T("Menu.NoCloudModel"), IsEnabled = false });
         }
         else
         {
-            foreach (var model in state.SiliconFlowModels)
+            foreach (var model in siliconModels)
             {
                 var item = new MenuItem
                 {
-                    Header = model.Label,
+                    Header = model,
                     Icon = state.Backend == AsrBackend.SiliconFlow
-                           && string.Equals(state.Settings.SiliconFlowModel, model.Id, StringComparison.Ordinal)
+                           && string.Equals(state.Settings.SiliconFlowModel, model, StringComparison.Ordinal)
                         ? Check()
                         : null
                 };
@@ -182,7 +190,7 @@ public partial class TimelineView : UserControl
                 {
                     if (!await SettingsPrompt.EnsureAsync(this, state, AsrBackend.SiliconFlow))
                         return;
-                    state.UseSiliconFlowModel(captured);
+                    state.UseSiliconFlowModel(new RemoteModel(captured, captured));
                 }, state);
                 silicon.Items.Add(item);
             }
@@ -205,19 +213,28 @@ public partial class TimelineView : UserControl
             Icon = state.Backend == AsrBackend.TeleAi ? Check() : null
         };
 
-        // 天翼星辰现在只有短语音识别一个入口，二级菜单里放一项即可
-        var teleItem = new MenuItem
+        // 短语音识别接口没有模型参数：内置入口加设置里手动添加的名称，只影响菜单显示
+        var teleModels = new List<string?> { null };
+        teleModels.AddRange(state.Settings.TeleAiModels.Select(m => (string?)m));
+        foreach (var model in teleModels)
         {
-            Header = AppState.TeleAiEntry,
-            Icon = state.Backend == AsrBackend.TeleAi ? Check() : null
-        };
-        teleItem.Click += (_, _) => UiActions.SafeRun(Loc.T("Error.SwitchModel"), async () =>
-        {
-            if (!await SettingsPrompt.EnsureAsync(this, state, AsrBackend.TeleAi))
-                return;
-            state.UseTeleAi();
-        }, state);
-        tele.Items.Add(teleItem);
+            var teleItem = new MenuItem
+            {
+                Header = model ?? AppState.TeleAiEntry,
+                Icon = state.Backend == AsrBackend.TeleAi
+                       && string.Equals(state.Settings.TeleAiModel, model ?? string.Empty, StringComparison.Ordinal)
+                    ? Check()
+                    : null
+            };
+            var captured = model;
+            teleItem.Click += (_, _) => UiActions.SafeRun(Loc.T("Error.SwitchModel"), async () =>
+            {
+                if (!await SettingsPrompt.EnsureAsync(this, state, AsrBackend.TeleAi))
+                    return;
+                state.UseTeleAiModel(captured);
+            }, state);
+            tele.Items.Add(teleItem);
+        }
 
         return (silicon, tele);
     }
