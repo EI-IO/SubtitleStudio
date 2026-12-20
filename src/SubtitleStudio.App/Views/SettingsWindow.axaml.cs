@@ -253,10 +253,11 @@ public partial class SettingsWindow : Window
             CustomName.Text = _editingCustom.Name;
             CustomBaseUrl.Text = _editingCustom.BaseUrl;
             CustomKey.Text = _editingCustom.ApiKey;
-            CustomModelText.Text = _editingCustom.Model;
+            CustomModelInput.Text = string.Empty;
             CustomStatus.Text = _editingCustom.CachedModels.Count > 0
                 ? Loc.T("Settings.Status.CachedModels", _editingCustom.CachedModels.Count)
                 : Loc.T("Settings.Status.NoCachedModels");
+            UpdateCustomModelList();
         }
     }
 
@@ -271,7 +272,47 @@ public partial class SettingsWindow : Window
             : CustomName.Text.Trim();
         _editingCustom.BaseUrl = CustomBaseUrl.Text?.Trim() ?? string.Empty;
         _editingCustom.ApiKey = CustomKey.Text?.Trim() ?? string.Empty;
-        _editingCustom.Model = CustomModelText.Text?.Trim() ?? string.Empty;
+    }
+
+    /// <summary>把连接测试拉到的模型和手动添加的模型列在下方。</summary>
+    private void UpdateCustomModelList()
+    {
+        var models = _editingCustom?.CachedModels.ToList() ?? new List<string>();
+        CustomModelList.ItemsSource = models;
+        CustomModelList.IsVisible = models.Count > 0;
+
+        if (_editingCustom is null || models.Count == 0)
+            return;
+
+        var current = _editingCustom.Model?.Trim();
+        CustomModelList.SelectedItem = string.IsNullOrEmpty(current)
+            ? null
+            : models.FirstOrDefault(m => string.Equals(m, current, StringComparison.Ordinal));
+    }
+
+    /// <summary>在模型列表下方输入模型名，按回车加入列表；点列表里的模型不会改动当前模型。</summary>
+    private void OnCustomModelInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || _editingCustom is null)
+            return;
+
+        var model = CustomModelInput.Text?.Trim();
+        if (string.IsNullOrEmpty(model))
+            return;
+
+        if (_editingCustom.CachedModels.Any(m => string.Equals(m, model, StringComparison.Ordinal)))
+        {
+            CustomStatus.Text = Loc.T("Settings.Status.CustomModelExists", model);
+        }
+        else
+        {
+            _editingCustom.CachedModels.Add(model);
+            UpdateCustomModelList();
+            CustomStatus.Text = Loc.T("Settings.Status.CustomModelAdded", model);
+        }
+
+        CustomModelInput.Text = string.Empty;
+        e.Handled = true;
     }
 
     private void OnAddProvider(object? sender, RoutedEventArgs e)
@@ -616,6 +657,7 @@ public partial class SettingsWindow : Window
             if (_editingCustom is not null)
             {
                 _editingCustom.CachedModels = models.Select(m => m.Id).ToList();
+                UpdateCustomModelList();
                 CloudModelsFetched?.Invoke(_editingCustom.Id, models);
             }
 

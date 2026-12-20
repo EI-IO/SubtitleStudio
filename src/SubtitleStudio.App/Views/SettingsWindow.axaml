@@ -74,10 +74,8 @@
             <TextBlock Text="{DynamicResource L.Settings.Endpoint}" FontSize="12" Opacity="0.7" />
             <TextBox x:Name="TeleAiUrl" IsReadOnly="True" />
 
-            <StackPanel Spacing="6">
-              <TextBlock Text="{DynamicResource L.Settings.ApiKey}" FontSize="12" Opacity="0.7" />
-              <TextBox x:Name="TeleAiApiKey" PasswordChar="•" Watermark="sk-..." />
-            </StackPanel>
+            <TextBlock Text="{DynamicResource L.Settings.ApiKey}" FontSize="12" Opacity="0.7" />
+            <TextBox x:Name="TeleAiApiKey" PasswordChar="•" Watermark="sk-..." />
 
             <StackPanel Orientation="Horizontal" Spacing="10">
               <Button x:Name="TestTeleAiButton" Content="{DynamicResource L.Settings.TestConnection}" Click="OnTestTeleAi" />
@@ -104,7 +102,21 @@
             </StackPanel>
 
             <TextBlock Text="{DynamicResource L.Settings.Custom.Model}" FontSize="12" Opacity="0.7" />
-            <TextBox x:Name="CustomModelText" Watermark="{DynamicResource L.Settings.Custom.ModelWatermark}" />
+            <ListBox x:Name="CustomModelList"
+                     MaxHeight="140"
+                     IsVisible="False"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     Background="Transparent"
+                     BorderThickness="0">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" />
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBox x:Name="CustomModelInput"
+                     Watermark="{DynamicResource L.Settings.Custom.ModelAddWatermark}"
+                     KeyDown="OnCustomModelInputKeyDown" />
           </StackPanel>
         </Grid>
       </Border>

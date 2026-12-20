@@ -27,6 +27,15 @@ public partial class MainWindow
         if (IsInputControl(e.Source as Visual) || IsInputControl(FocusManager?.GetFocusedElement() as Visual))
             return;
 
+        // Ctrl + 加号/减号：细调时间轴缩放（比工具栏按钮的每步 1.4 更细）
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) &&
+            e.Key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
+        {
+            state.ZoomBy((e.Key is Key.OemPlus or Key.Add) ? 1.08 : 1 / 1.08);
+            e.Handled = true;
+            return;
+        }
+
         var action = Shortcuts.Match(e.Key, e.KeyModifiers);
         if (action is null)
             return;

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,6 +14,10 @@ namespace SubtitleStudio.App.Views;
 /// <summary>时间轴面板：打开文件、开始/停止识别、播放、缩放，以及拼装模型菜单。</summary>
 public partial class TimelineView : UserControl
 {
+    private const double ZoomStep = 1.4;
+    private const double ZoomFineStep = 1.08;
+    private bool _zoomFine;
+
     public TimelineView()
     {
         InitializeComponent();
@@ -232,15 +237,22 @@ public partial class TimelineView : UserControl
         };
         await window.ShowDialog(owner);
     }
+    private void OnZoomButtonPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _zoomFine = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+    }
+
     private void OnZoomIn(object? sender, RoutedEventArgs e)
     {
         if (State is { } state)
-            state.ZoomBy(1.4);
+            state.ZoomBy(_zoomFine ? ZoomFineStep : ZoomStep);
+        _zoomFine = false;
     }
 
     private void OnZoomOut(object? sender, RoutedEventArgs e)
     {
         if (State is { } state)
-            state.ZoomBy(1 / 1.4);
+            state.ZoomBy(1 / (_zoomFine ? ZoomFineStep : ZoomStep));
+        _zoomFine = false;
     }
 }

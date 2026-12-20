@@ -396,7 +396,7 @@ public sealed partial class TimelineControl
                 break;
 
             case DragMode.Pan:
-                state.ScrollSeconds = Math.Max(0, _dragValue - (pos.X - _dragOrigin.X) / Pps);
+                state.ScrollSeconds = state.ClampScroll(_dragValue - (pos.X - _dragOrigin.X) / Pps);
                 break;
 
             case DragMode.MoveCue when _dragCue is not null:
@@ -531,13 +531,14 @@ public sealed partial class TimelineControl
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            // 以红线（播放头）为锚缩放：缩放前后播放头在屏幕上的横坐标不变
-            state.ZoomBy(e.Delta.Y > 0 ? 1.2 : 1 / 1.2);
+            // 以红线（播放头）为锚缩放：缩放前后播放头在屏幕上的横坐标不变；滚轮增量连续，缩放也连续
+            var delta = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
+            state.ZoomBy(Math.Pow(1.15, delta));
         }
         else
         {
             var delta = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
-            state.ScrollSeconds = Math.Max(0, state.ScrollSeconds - delta * 120 / Pps);
+            state.ScrollSeconds = state.ClampScroll(state.ScrollSeconds - delta * 120 / Pps);
         }
 
         e.Handled = true;

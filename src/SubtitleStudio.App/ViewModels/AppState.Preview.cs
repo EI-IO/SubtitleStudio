@@ -125,8 +125,14 @@ public sealed partial class AppState
         var anchorX = (anchorTime - ScrollSeconds) * before;
 
         PixelsPerSecond = next;
-        ScrollSeconds = Math.Max(0, anchorTime - anchorX / next);
+        ScrollSeconds = ClampScroll(anchorTime - anchorX / next);
     }
+
+    /// <summary>时间轴最多能往后滚到这里：音频末尾刚好离开左侧可见区（与缩放比例无关）。</summary>
+    public double MaxScrollSeconds => Math.Max(0, Duration);
+
+    /// <summary>把时间轴滚动位置夹在有效范围内。</summary>
+    public double ClampScroll(double seconds) => Math.Clamp(seconds, 0, MaxScrollSeconds);
 
     /// <summary>把整条时间轴缩放到可视宽度。</summary>
     public void FitZoom(double viewWidth = 900)

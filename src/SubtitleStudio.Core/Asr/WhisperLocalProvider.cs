@@ -149,10 +149,16 @@ public sealed class WhisperLocalProvider : IAsrProvider, IDisposable
             .WithThreads(_threads)
             .WithSegmentEventHandler(segment => { });
 
-        if (!string.IsNullOrWhiteSpace(options.Language) &&
-            !string.Equals(options.Language, "auto", StringComparison.OrdinalIgnoreCase))
+        var language = options.Language?.Trim();
+        if (string.IsNullOrWhiteSpace(language) ||
+            string.Equals(language, "auto", StringComparison.OrdinalIgnoreCase))
         {
-            builder = builder.WithLanguage(options.Language);
+            // Whisper.net 的 WithLanguageDetection() 在这里会按英语转写；传 "auto" 才会真正检测语言
+            builder = builder.WithLanguage("auto");
+        }
+        else
+        {
+            builder = builder.WithLanguage(language);
         }
 
         if (!string.IsNullOrWhiteSpace(options.InitialPrompt))

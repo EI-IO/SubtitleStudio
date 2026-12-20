@@ -170,7 +170,7 @@ public static class Shortcuts
         return true;
     }
 
-    /// <summary>给人看的样子：Ctrl+Z、←、空格。</summary>
+    /// <summary>给人看的样子：Ctrl+Z、Left、space（键名直接显示，不随界面语言翻译）。</summary>
     public static string Display(KeyGesture gesture)
     {
         var parts = new List<string>(5);
@@ -191,21 +191,25 @@ public static class Shortcuts
         switch (key)
         {
             case Key.Space:
-                return Loc.T("Shortcuts.Key.Space");
+                return "space";
             case Key.Enter:
-                return Loc.T("Shortcuts.Key.Enter");
+                return "enter";
             case Key.Delete:
-                return Loc.T("Shortcuts.Key.Delete");
+                return "delete";
             case Key.Back:
-                return Loc.T("Shortcuts.Key.Backspace");
+                return "backspace";
+            case Key.Escape:
+                return "esc";
+            case Key.Tab:
+                return "tab";
             case Key.Up:
-                return "↑";
+                return "up";
             case Key.Down:
-                return "↓";
+                return "down";
             case Key.Left:
-                return "←";
+                return "left";
             case Key.Right:
-                return "→";
+                return "right";
             case Key.D0:
                 return "0";
             case Key.D1:
